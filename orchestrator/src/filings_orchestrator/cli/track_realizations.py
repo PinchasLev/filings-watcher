@@ -35,6 +35,7 @@ from filings_orchestrator.change_detection import (
     realization_is_grounded,
     realization_version,
 )
+from filings_orchestrator.classify.exhibits import render_exhibits
 from filings_orchestrator.classify.retry import with_retries
 from filings_orchestrator.config import MissingConfigError, get_config_int, load_config
 from filings_orchestrator.cost import db_llm_call_sink, set_cost_sink
@@ -57,18 +58,33 @@ _MAX_EVENTS = 20
 # in the anchored Item body; this bounds one event's contribution so a firehose of candidates
 # cannot blow the context (the judge only needs the sentence stating the consequence).
 _MAX_EVENT_SOURCE_CHARS = 4000
+# Per-event budget for the EX-99 exhibits that follow the Item body. An earnings 8-K's Item 2.02
+# body says only that a press release is attached; the release is where the company explains the
+# quarter, and the judge may count a decline as a risk coming true only when the filing itself
+# makes that connection. The classifier reads 16,000 characters of exhibits for one filing, but the
+# judge reads up to _MAX_EVENTS events per risk, so it gets the opening of each event's exhibits:
+# a release explains the quarter up front and tabulates after (FMC's attribution of a decline to
+# its off-patent products sits at character ~3,400 of 41,700). Measured offline before shipping:
+# about 1.8x the input per call.
+_MAX_EVENT_EXHIBIT_CHARS = 6000
 
 
 def _event_source_text(engine: Engine, accession_number: str, item: str) -> str:
     """The disclosure text the judge quotes from for one candidate 8-K: the anchored Item body
-    (bounded), falling back to all Item bodies then the document text when the anchor is absent.
+    (bounded), falling back to all Item bodies then the document text when the anchor is absent,
+    followed by the filing's EX-99 exhibits within their own budget. The exhibits are rendered by
+    the classifier's `render_exhibits`, so the judge reads them in the same order and labelling the
+    classifier does, and a quote taken from a press release is checked against it like any other.
     Empty when the body was not stored, in which case the judge falls back to the summary."""
     doc = load_filing_document(engine, accession_number)
     if doc is None:
         return ""
     anchored = [s.text for s in doc.items if item and s.number == item and s.text.strip()]
     parts = anchored or [s.text for s in doc.items if s.text.strip()] or [doc.text]
-    return "\n\n".join(p.strip() for p in parts if p.strip())[:_MAX_EVENT_SOURCE_CHARS]
+    body = "\n\n".join(p.strip() for p in parts if p.strip())[:_MAX_EVENT_SOURCE_CHARS]
+    if not doc.exhibits:
+        return body
+    return body + "\n\n" + render_exhibits(doc, budget=_MAX_EVENT_EXHIBIT_CHARS).block
 
 
 def realization_pass(

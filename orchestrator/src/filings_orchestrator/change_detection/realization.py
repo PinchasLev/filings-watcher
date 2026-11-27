@@ -77,7 +77,9 @@ class RealizationVerdict(BaseModel):
         description=(
             "One sentence stating how the quoted disclosure realizes THIS risk. Assert ONLY what "
             "the quote and the risk factor already say — introduce no name, title, role, number, "
-            "or fact that is not present verbatim in the quote or the risk-factor text."
+            "or fact that is not present verbatim in the quote or the risk-factor text. Refer to "
+            "the event by what it discloses or by its filing date, never by its number in the list "
+            'above (not "event 3"): whoever reads this sentence never sees that list.'
         ),
     )
     confidence: float = Field(
@@ -133,7 +135,10 @@ _SYSTEM_PROMPT = (
     "retention risk); adjusting severance or retention terms; raising capital. These change the "
     "exposure; they are NOT the consequence the risk warned about. Also reject: a merely related "
     "topic; a peripheral facet the factor mentions in passing (a labor-costs risk is NOT realized "
-    "by a CEO appointment); a generic quarterly earnings release; a big salient event (a merger, a "
+    "by a CEO appointment); a quarterly earnings release or other results disclosure whose text "
+    "does not itself connect the result to this risk — a decline in revenue, margins, or earnings "
+    "lands a risk only when the filing says in words that the decline comes from what the factor "
+    "names, and a figure alone never does; a big salient event (a merger, a "
     "large acquisition) matched to a loosely-related risk merely because it is important; "
     "speculation that results 'would' or 'could' reflect the risk; and any link that requires "
     "INFERENCE rather than being explicitly disclosed.\n\n"
@@ -145,7 +150,9 @@ _SYSTEM_PROMPT = (
     "adverse consequence. If no span of the disclosure text states the consequence plainly, the "
     "risk is not realized: choose false. Never quote from the risk factor, from another event, or "
     "from your own words. Then in `evidence` state in one sentence how that quoted disclosure "
-    "realizes THIS risk — asserting ONLY what the quote and the risk factor already say. Do NOT "
+    "realizes THIS risk — asserting ONLY what the quote and the risk factor already say. Refer to "
+    "the event by what it discloses or by its filing date, never by its number in the list above "
+    '(not "event 3"): whoever reads this sentence never sees that list. Do NOT '
     "add any name, title, role, number, or fact not written verbatim in the quote or the risk "
     "factor; inventing an unstated detail (for example a job title the filing does not give) is a "
     "serious error even if it seems plausible. This is checked in code: every role or title "

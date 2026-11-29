@@ -151,7 +151,7 @@ def test_scan_daily_index_classifies_new_8k_and_advances_cursor(
 
     # Cursor advanced to the classified filing.
     engine = open_engine(str(configured_env))
-    assert read_ingest_cursor(engine) == ("0001171843-26-003455", "20260515")
+    assert read_ingest_cursor(engine) == ("0001171843-26-003455", "2026-05-15")
 
     # The 13F-HR was not persisted.
     with engine.begin() as conn:
@@ -235,7 +235,7 @@ def test_scan_daily_index_reduce_failure_is_non_fatal(
     # Cursor advanced despite the reduce failure; the classification persisted;
     # the failed reduce run is recorded; no events row was written.
     engine = open_engine(str(configured_env))
-    assert read_ingest_cursor(engine) == ("0001171843-26-003455", "20260515")
+    assert read_ingest_cursor(engine) == ("0001171843-26-003455", "2026-05-15")
     with engine.begin() as conn:
         class_count = conn.execute(text("SELECT COUNT(*) FROM classifications")).scalar()
         event_count = conn.execute(text("SELECT COUNT(*) FROM events")).scalar()
@@ -295,7 +295,7 @@ def test_scan_daily_index_idempotent_on_already_seen_filing(
     # an ever-growing span every tick.
     assert "cursor_advanced" in [e["event"] for e in events]
     engine = open_engine(str(configured_env))
-    assert read_ingest_cursor(engine) == ("0001171843-26-003455", "20260515")
+    assert read_ingest_cursor(engine) == ("0001171843-26-003455", "2026-05-15")
 
 
 @pytest.mark.parametrize("status", [403, 404])

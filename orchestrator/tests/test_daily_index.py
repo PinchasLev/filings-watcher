@@ -48,7 +48,7 @@ def test_parse_daily_index_extracts_accession_and_zero_pads_cik() -> None:
     apple = next(e for e in entries if "Apple" in e.company_name)
     assert apple.accession_number == "0000320193-26-000099"
     assert apple.cik == "0000320193"
-    assert apple.filed_at == "20260515"
+    assert apple.filed_at == "2026-05-15"  # normalized from the index's compact form
 
 
 def test_filter_form_is_exact_match() -> None:

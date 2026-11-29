@@ -23,8 +23,9 @@ from __future__ import annotations
 import re
 from datetime import date
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
+from filings_orchestrator.dates import iso_date
 from filings_orchestrator.edgar.client import EdgarClient
 
 _DAILY_INDEX_URL_TEMPLATE = (
@@ -45,6 +46,13 @@ class DailyIndexEntry(BaseModel):
     filed_at: str
     accession_number: str
     submission_path: str
+
+    @field_validator("filed_at")
+    @classmethod
+    def _iso_filed_at(cls, value: str) -> str:
+        # The index files dates compact ("20261124"); everything downstream (cursors,
+        # stored filings, date-window queries) uses ISO. See filings_orchestrator.dates.
+        return iso_date(value)
 
 
 def daily_index_url(target: date) -> str:

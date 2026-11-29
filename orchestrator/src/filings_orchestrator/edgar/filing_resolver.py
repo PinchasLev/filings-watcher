@@ -20,6 +20,7 @@ from datetime import date
 
 from bs4 import BeautifulSoup
 
+from filings_orchestrator.dates import parse_filing_date
 from filings_orchestrator.edgar.client import EdgarClient
 from filings_orchestrator.edgar.models import Exhibit, Filing
 
@@ -212,9 +213,4 @@ def _to_date(filed_at: str) -> date:
       - "2026-05-15"           — ISO date
       - "2026-06-05T09:05:09-04:00" — Atom feed ISO 8601 with offset
     """
-    s = filed_at.strip()
-    if len(s) == 8 and s.isdigit():
-        return date(int(s[0:4]), int(s[4:6]), int(s[6:8]))
-    if _ISO_DATE_RE.match(s):
-        return date.fromisoformat(s[:10])
-    raise ValueError(f"unrecognised filed_at format: {filed_at!r}")
+    return parse_filing_date(filed_at)

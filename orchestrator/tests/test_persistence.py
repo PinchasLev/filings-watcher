@@ -173,6 +173,7 @@ def test_apply_migrations_creates_tables_and_records_version() -> None:
         "026_risk_realization_quote",
         "027_risk_realization_rejection",
         "028_alert_episodes",
+        "029_iso_dates",
     ]
 
     with engine.begin() as conn:
@@ -474,10 +475,10 @@ def test_read_ingest_cursor_returns_none_when_empty() -> None:
 def test_advance_ingest_cursor_inserts_then_upserts() -> None:
     engine = _fresh_db()
     advance_ingest_cursor(engine, "0001171843-26-003455", "20260515")
-    assert read_ingest_cursor(engine) == ("0001171843-26-003455", "20260515")
+    assert read_ingest_cursor(engine) == ("0001171843-26-003455", "2026-05-15")
 
     advance_ingest_cursor(engine, "0001193125-26-225361", "20260516")
-    assert read_ingest_cursor(engine) == ("0001193125-26-225361", "20260516")
+    assert read_ingest_cursor(engine) == ("0001193125-26-225361", "2026-05-16")
 
 
 def test_ingest_cursor_upsert_overwrites_singleton_row() -> None:

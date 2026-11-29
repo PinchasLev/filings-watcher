@@ -34,6 +34,7 @@ from filings_orchestrator.classify import (
     ItemClassification,
     domain_for,
 )
+from filings_orchestrator.dates import iso_date
 from filings_orchestrator.edgar.document import FilingDocument, ItemSection
 from filings_orchestrator.edgar.form4 import Form4Filing
 from filings_orchestrator.edgar.models import Exhibit, Filing, FilingItem
@@ -290,7 +291,7 @@ def advance_ingest_cursor(engine: Engine, accession_number: str, filed_at: str) 
             ),
             {
                 "accession": accession_number,
-                "filed_at": filed_at,
+                "filed_at": iso_date(filed_at),
                 "updated_at": datetime.now(UTC).isoformat(),
             },
         )
@@ -937,7 +938,7 @@ def advance_form4_cursor(engine: Engine, accession_number: str, filed_at: str) -
             ),
             {
                 "accession": accession_number,
-                "filed_at": filed_at,
+                "filed_at": iso_date(filed_at),
                 "updated_at": datetime.now(UTC).isoformat(),
             },
         )
@@ -963,7 +964,7 @@ def insert_insider_filing(
     if filing is not None:
         row: dict[str, object | None] = {
             "accession_number": accession_number,
-            "filed_at": filed_at,
+            "filed_at": iso_date(filed_at),
             "period_of_report": filing.period_of_report,
             "issuer_cik": filing.issuer_cik,
             "issuer_name": filing.issuer_name,
@@ -985,7 +986,7 @@ def insert_insider_filing(
     else:
         row = {
             "accession_number": accession_number,
-            "filed_at": filed_at,
+            "filed_at": iso_date(filed_at),
             "period_of_report": None,
             "issuer_cik": None,
             "issuer_name": None,
@@ -1094,7 +1095,7 @@ def _insider_rows(
             {
                 "accession_number": filing.accession_number,
                 "txn_seq": txn.txn_seq,
-                "filed_at": filed_at,
+                "filed_at": iso_date(filed_at),
                 "period_of_report": filing.period_of_report,
                 "issuer_cik": filing.issuer_cik,
                 "issuer_name": filing.issuer_name,
@@ -1177,7 +1178,7 @@ def _derivative_rows(
             {
                 "accession_number": filing.accession_number,
                 "txn_seq": txn.txn_seq,
-                "filed_at": filed_at,
+                "filed_at": iso_date(filed_at),
                 "period_of_report": filing.period_of_report,
                 "issuer_cik": filing.issuer_cik,
                 "issuer_name": filing.issuer_name,
@@ -1333,7 +1334,7 @@ def advance_periodic_cursor(engine: Engine, accession_number: str, filed_at: str
             ),
             {
                 "accession": accession_number,
-                "filed_at": filed_at,
+                "filed_at": iso_date(filed_at),
                 "updated_at": datetime.now(UTC).isoformat(),
             },
         )
@@ -1391,7 +1392,7 @@ def insert_periodic_filing(
                 "cik": cik,
                 "company_name": company_name,
                 "form": form,
-                "filed_at": filed_at,
+                "filed_at": iso_date(filed_at),
                 "period_of_report": period_of_report,
                 "fiscal_year": fiscal_year,
                 "parsed": 1 if parsed else 0,

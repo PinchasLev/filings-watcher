@@ -169,8 +169,12 @@ _SYSTEM_PROMPT = (
 #
 # The first 900 characters of the risk factor's block.
 RISK_TEXT_CHARS = 900
-# Subsequent 8-K events offered per risk.
+# Subsequent 8-K events offered per call. A risk with more is judged in pages of this many,
+# oldest first, so every event is read and no prompt grows past one page.
 MAX_EVENTS = 20
+# Pages judged per risk per run, at most: a ceiling on cost, not a design limit. A company
+# past it (200 material events after one 10-K) is reported, and the rest is read on later runs.
+MAX_EVENT_PAGES = 10
 # Per-event disclosure text, from the anchored Item body.
 EVENT_SOURCE_CHARS = 4000
 # Per-event EX-99 exhibits after the Item body. An earnings 8-K's Item 2.02 body says only that a
@@ -189,7 +193,10 @@ def prompt_fingerprint() -> str:
     layout, and how much of each input it is shown. Reordering the turn or shortening an input
     changes the judgment as surely as rewording the prompt, so all of them feed the version —
     otherwise the change would be silently reinterpreted under the old tag."""
-    shown = f"{RISK_TEXT_CHARS}|{MAX_EVENTS}|{EVENT_SOURCE_CHARS}|{EVENT_EXHIBIT_CHARS}"
+    shown = (
+        f"{RISK_TEXT_CHARS}|{MAX_EVENTS}|{EVENT_SOURCE_CHARS}|{EVENT_EXHIBIT_CHARS}"
+        f"|paged-oldest-first|{MAX_EVENT_PAGES}"
+    )
     material = "\x00".join((_SYSTEM_PROMPT, _EVENTS_HEADER, _RISK_HEADER, shown))
     return hashlib.sha256(material.encode("utf-8")).hexdigest()[:8]
 

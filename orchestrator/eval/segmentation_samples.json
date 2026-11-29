@@ -1,0 +1,1208 @@
+{
+ "prototype": [
+  {
+   "accession_number": "0000033213-26-000018",
+   "cik": "0000033213",
+   "company_name": "EQT Corp",
+   "form": "10-K",
+   "filed_at": "2026-02-18",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0000037785-26-000041",
+   "cik": "0000037785",
+   "company_name": "FMC CORP",
+   "form": "10-K",
+   "filed_at": "2026-02-27",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0000051143-26-000010",
+   "cik": "0000051143",
+   "company_name": "INTERNATIONAL BUSINESS MACHINES CORP",
+   "form": "10-K",
+   "filed_at": "2026-02-24",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000051434-26-000055",
+   "cik": "0000051434",
+   "company_name": "INTERNATIONAL PAPER CO /NEW/",
+   "form": "10-K",
+   "filed_at": "2026-02-27",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000059478-26-000013",
+   "cik": "0000059478",
+   "company_name": "ELI LILLY & Co",
+   "form": "10-K",
+   "filed_at": "2026-02-12",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000060086-26-000008",
+   "cik": "0000060086",
+   "company_name": "LOEWS CORP",
+   "form": "10-K",
+   "filed_at": "2026-02-10",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000068505-26-000010",
+   "cik": "0000068505",
+   "company_name": "Motorola Solutions, Inc.",
+   "form": "10-K",
+   "filed_at": "2026-02-12",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000200406-26-000016",
+   "cik": "0000200406",
+   "company_name": "JOHNSON & JOHNSON",
+   "form": "10-K",
+   "filed_at": "2026-02-11",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000721371-26-000038",
+   "cik": "0000721371",
+   "company_name": "CARDINAL HEALTH INC",
+   "form": "10-K",
+   "filed_at": "20260811",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0000823277-26-000039",
+   "cik": "0000823277",
+   "company_name": "CHS INC",
+   "form": "10-K",
+   "filed_at": "20261104",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000825542-26-000066",
+   "cik": "0000825542",
+   "company_name": "SCOTTS MIRACLE-GRO CO",
+   "form": "10-K",
+   "filed_at": "20261124",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000849399-26-000017",
+   "cik": "0000849399",
+   "company_name": "Gen Digital Inc.",
+   "form": "10-K",
+   "filed_at": "2026-05-21",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000854775-26-000031",
+   "cik": "0000854775",
+   "company_name": "DIGI INTERNATIONAL INC",
+   "form": "10-K",
+   "filed_at": "20261120",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000868857-26-000026",
+   "cik": "0000868857",
+   "company_name": "AECOM",
+   "form": "10-K",
+   "filed_at": "20261118",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0000895419-26-000054",
+   "cik": "0000895419",
+   "company_name": "WOLFSPEED, INC.",
+   "form": "10-K",
+   "filed_at": "20260820",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000906163-26-000018",
+   "cik": "0000906163",
+   "company_name": "NVR INC",
+   "form": "10-K",
+   "filed_at": "2026-02-11",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0000936528-26-000079",
+   "cik": "0000936528",
+   "company_name": "WAFD INC",
+   "form": "10-K",
+   "filed_at": "20261118",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001013871-26-000004",
+   "cik": "0001013871",
+   "company_name": "NRG ENERGY, INC.",
+   "form": "10-K",
+   "filed_at": "2026-02-24",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001049521-26-000045",
+   "cik": "0001049521",
+   "company_name": "MERCURY SYSTEMS INC",
+   "form": "10-K",
+   "filed_at": "20260818",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001053507-26-000035",
+   "cik": "0001053507",
+   "company_name": "AMERICAN TOWER CORP /MA/",
+   "form": "10-K",
+   "filed_at": "2026-02-24",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001101239-26-000032",
+   "cik": "0001101239",
+   "company_name": "EQUINIX INC",
+   "form": "10-K",
+   "filed_at": "2026-02-11",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001104659-26-107044",
+   "cik": "0001386301",
+   "company_name": "Research Solutions, Inc.",
+   "form": "10-K",
+   "filed_at": "20260911",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001104659-26-110772",
+   "cik": "0001067294",
+   "company_name": "CRACKER BARREL OLD COUNTRY STORE, INC",
+   "form": "10-K",
+   "filed_at": "20260925",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001104659-26-111390",
+   "cik": "0001379006",
+   "company_name": "NANOVIRICIDES, INC.",
+   "form": "10-K",
+   "filed_at": "20260928",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001130310-26-000008",
+   "cik": "0001130310",
+   "company_name": "CENTERPOINT ENERGY INC",
+   "form": "10-K",
+   "filed_at": "2026-02-19",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001170010-26-000021",
+   "cik": "0001170010",
+   "company_name": "CARMAX INC",
+   "form": "10-K",
+   "filed_at": "2026-04-15",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001193125-26-048139",
+   "cik": "0000313927",
+   "company_name": "CHURCH & DWIGHT CO INC /DE/",
+   "form": "10-K",
+   "filed_at": "2026-02-12",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001193125-26-051453",
+   "cik": "0001045609",
+   "company_name": "Prologis, Inc.",
+   "form": "10-K",
+   "filed_at": "2026-02-13",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001193125-26-062321",
+   "cik": "0001286681",
+   "company_name": "DOMINOS PIZZA INC",
+   "form": "10-K",
+   "filed_at": "2026-02-23",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001193125-26-463429",
+   "cik": "0001057060",
+   "company_name": "MARINEMAX INC",
+   "form": "10-K",
+   "filed_at": "20261116",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001274494-26-000021",
+   "cik": "0001274494",
+   "company_name": "FIRST SOLAR, INC.",
+   "form": "10-K",
+   "filed_at": "2026-02-24",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001306830-26-000031",
+   "cik": "0001306830",
+   "company_name": "Celanese Corp",
+   "form": "10-K",
+   "filed_at": "2026-02-24",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001373715-26-000007",
+   "cik": "0001373715",
+   "company_name": "ServiceNow, Inc.",
+   "form": "10-K",
+   "filed_at": "2026-01-29",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001437749-26-030908",
+   "cik": "0001385818",
+   "company_name": "AYTU BIOPHARMA, INC",
+   "form": "10-K",
+   "filed_at": "20260922",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001493152-26-035188",
+   "cik": "0000027093",
+   "company_name": "U.S. GOLD CORP.",
+   "form": "10-K",
+   "filed_at": "2026-07-29",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001493152-26-042141",
+   "cik": "0001823584",
+   "company_name": "ALLIANCE ENTERTAINMENT HOLDING CORP",
+   "form": "10-K",
+   "filed_at": "20260910",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001528396-26-000046",
+   "cik": "0001528396",
+   "company_name": "Guidewire Software, Inc.",
+   "form": "10-K",
+   "filed_at": "20260911",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001564708-26-000175",
+   "cik": "0001564708",
+   "company_name": "NEWS CORP",
+   "form": "10-K",
+   "filed_at": "20260807",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001579241-26-000007",
+   "cik": "0001579241",
+   "company_name": "Allegion plc",
+   "form": "10-K",
+   "filed_at": "2026-02-17",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001628280-26-007567",
+   "cik": "0000055785",
+   "company_name": "KIMBERLY CLARK CORP",
+   "form": "10-K",
+   "filed_at": "2026-02-12",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001628280-26-007696",
+   "cik": "0001393311",
+   "company_name": "Public Storage",
+   "form": "10-K",
+   "filed_at": "2026-02-12",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001628280-26-056286",
+   "cik": "0001952073",
+   "company_name": "Madison Square Garden Entertainment Corp.",
+   "form": "10-K",
+   "filed_at": "20260812",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001628280-26-056812",
+   "cik": "0001636519",
+   "company_name": "Madison Square Garden Sports Corp.",
+   "form": "10-K",
+   "filed_at": "20260813",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001628280-26-057406",
+   "cik": "0002023554",
+   "company_name": "Sandisk Corp",
+   "form": "10-K",
+   "filed_at": "20260817",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001628280-26-065453",
+   "cik": "0000074046",
+   "company_name": "Oil-Dri Corp of America",
+   "form": "10-K",
+   "filed_at": "20261008",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001628280-26-075744",
+   "cik": "0001718227",
+   "company_name": "Construction Partners, Inc.",
+   "form": "10-K",
+   "filed_at": "20261124",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001632790-26-000113",
+   "cik": "0001632790",
+   "company_name": "ENERGIZER HOLDINGS, INC.",
+   "form": "10-K",
+   "filed_at": "20261117",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001683168-26-007433",
+   "cik": "0001796949",
+   "company_name": "GenFlat Holdings, Inc.",
+   "form": "10-K",
+   "filed_at": "20260925",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001683168-26-007580",
+   "cik": "0001830072",
+   "company_name": "iPower Inc.",
+   "form": "10-K",
+   "filed_at": "20261002",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0002074652-26-000011",
+   "cik": "0002074652",
+   "company_name": "Venyra Corp",
+   "form": "10-K",
+   "filed_at": "2026-07-29",
+   "stratum": "normal"
+  }
+ ],
+ "fresh_2": [
+  {
+   "accession_number": "0000036270-26-000010",
+   "cik": "0000036270",
+   "company_name": "M&T BANK CORP",
+   "form": "10-K",
+   "filed_at": "2026-02-18",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001418135-26-000016",
+   "cik": "0001418135",
+   "company_name": "Keurig Dr Pepper Inc.",
+   "form": "10-K",
+   "filed_at": "2026-02-24",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001193125-26-346886",
+   "cik": "0001618673",
+   "company_name": "Performance Food Group Co",
+   "form": "10-K",
+   "filed_at": "20260812",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000884614-26-000070",
+   "cik": "0000884614",
+   "company_name": "UGI CORP /PA/",
+   "form": "10-K",
+   "filed_at": "20261119",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000084839-26-000008",
+   "cik": "0000084839",
+   "company_name": "ROLLINS INC",
+   "form": "10-K",
+   "filed_at": "2026-02-12",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001319161-26-000042",
+   "cik": "0001319161",
+   "company_name": "Warner Music Group Corp.",
+   "form": "10-K",
+   "filed_at": "20261119",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001193125-26-390570",
+   "cik": "0001808898",
+   "company_name": "Benitec Biopharma Inc.",
+   "form": "10-K",
+   "filed_at": "20260914",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001841666-26-000015",
+   "cik": "0001841666",
+   "company_name": "APA Corp",
+   "form": "10-K",
+   "filed_at": "2026-02-26",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001022079-26-000015",
+   "cik": "0001022079",
+   "company_name": "QUEST DIAGNOSTICS INC",
+   "form": "10-K",
+   "filed_at": "2026-02-26",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001682852-26-000033",
+   "cik": "0001682852",
+   "company_name": "Moderna, Inc.",
+   "form": "10-K",
+   "filed_at": "2026-02-20",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000050493-26-000023",
+   "cik": "0000050493",
+   "company_name": "INGLES MARKETS INC",
+   "form": "10-K",
+   "filed_at": "20261125",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000723254-26-000028",
+   "cik": "0000723254",
+   "company_name": "CINTAS CORP",
+   "form": "10-K",
+   "filed_at": "2026-07-29",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001493594-26-000044",
+   "cik": "0001493594",
+   "company_name": "MACOM Technology Solutions Holdings, Inc.",
+   "form": "10-K",
+   "filed_at": "20261112",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000875320-26-000056",
+   "cik": "0000875320",
+   "company_name": "VERTEX PHARMACEUTICALS INC / MA",
+   "form": "10-K",
+   "filed_at": "2026-02-13",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000093751-26-000124",
+   "cik": "0000093751",
+   "company_name": "STATE STREET CORP",
+   "form": "10-K",
+   "filed_at": "2026-02-19",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001104659-26-110592",
+   "cik": "0000922360",
+   "company_name": "FERRELLGAS FINANCE CORP",
+   "form": "10-K",
+   "filed_at": "20260925",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001262039-26-000007",
+   "cik": "0001262039",
+   "company_name": "Fortinet, Inc.",
+   "form": "10-K",
+   "filed_at": "2026-02-25",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001628280-26-003942",
+   "cik": "0001326801",
+   "company_name": "Meta Platforms, Inc.",
+   "form": "10-K",
+   "filed_at": "2026-01-29",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001591698-26-000069",
+   "cik": "0001591698",
+   "company_name": "Paylocity Holding Corp",
+   "form": "10-K",
+   "filed_at": "20260805",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000740260-26-000006",
+   "cik": "0000740260",
+   "company_name": "Ventas, Inc.",
+   "form": "10-K",
+   "filed_at": "2026-02-06",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001878848-26-000052",
+   "cik": "0001878848",
+   "company_name": "IREN Ltd",
+   "form": "10-K",
+   "filed_at": "20260827",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000004281-26-000012",
+   "cik": "0000004281",
+   "company_name": "Howmet Aerospace Inc.",
+   "form": "10-K",
+   "filed_at": "2026-02-12",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001628280-26-058238",
+   "cik": "0001786352",
+   "company_name": "BILL Holdings, Inc.",
+   "form": "10-K",
+   "filed_at": "20260820",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001681622-26-000086",
+   "cik": "0001681622",
+   "company_name": "Varex Imaging Corp",
+   "form": "10-K",
+   "filed_at": "20261123",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001650372-26-000036",
+   "cik": "0001650372",
+   "company_name": "Atlassian Corp",
+   "form": "10-K",
+   "filed_at": "20260814",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001535527-26-000010",
+   "cik": "0001535527",
+   "company_name": "CrowdStrike Holdings, Inc.",
+   "form": "10-K",
+   "filed_at": "2026-03-05",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0000006955-26-000109",
+   "cik": "0000006955",
+   "company_name": "ENERPAC TOOL GROUP CORP",
+   "form": "10-K",
+   "filed_at": "20261029",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001104659-26-124497",
+   "cik": "0001385157",
+   "company_name": "TE Connectivity plc",
+   "form": "10-K",
+   "filed_at": "20261109",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001628280-26-053359",
+   "cik": "0002082247",
+   "company_name": "FedEx Freight Holding Company, Inc.",
+   "form": "10-K",
+   "filed_at": "20260805",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001467373-26-000049",
+   "cik": "0001467373",
+   "company_name": "Accenture plc",
+   "form": "10-K",
+   "filed_at": "20261016",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0000072331-25-000144",
+   "cik": "0000072331",
+   "company_name": "NORDSON CORP",
+   "form": "10-K",
+   "filed_at": "2025-12-17",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0000026172-26-000009",
+   "cik": "0000026172",
+   "company_name": "CUMMINS INC",
+   "form": "10-K",
+   "filed_at": "2026-02-10",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001521332-26-000009",
+   "cik": "0001521332",
+   "company_name": "Aptiv PLC",
+   "form": "10-K",
+   "filed_at": "2026-02-06",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001628280-26-059279",
+   "cik": "0001820953",
+   "company_name": "Affirm Holdings, Inc.",
+   "form": "10-K",
+   "filed_at": "20260827",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0000002488-26-000018",
+   "cik": "0000002488",
+   "company_name": "ADVANCED MICRO DEVICES INC",
+   "form": "10-K",
+   "filed_at": "2026-02-04",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001829126-26-010437",
+   "cik": "0001857410",
+   "company_name": "Invest Acquisition Corp",
+   "form": "10-K",
+   "filed_at": "20260928",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001193125-26-326092",
+   "cik": "0000711377",
+   "company_name": "NEOGEN CORP",
+   "form": "10-K",
+   "filed_at": "20260730",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0000018230-26-000008",
+   "cik": "0000018230",
+   "company_name": "CATERPILLAR INC",
+   "form": "10-K",
+   "filed_at": "2026-02-13",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001104659-26-017031",
+   "cik": "0001126328",
+   "company_name": "PRINCIPAL FINANCIAL GROUP INC",
+   "form": "10-K",
+   "filed_at": "2026-02-18",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0000048465-25-000059",
+   "cik": "0000048465",
+   "company_name": "HORMEL FOODS CORP /DE/",
+   "form": "10-K",
+   "filed_at": "2025-12-05",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001314727-26-000113",
+   "cik": "0001314727",
+   "company_name": "Sonos Inc",
+   "form": "10-K",
+   "filed_at": "20261118",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001628280-26-008662",
+   "cik": "0000354190",
+   "company_name": "Arthur J. Gallagher & Co.",
+   "form": "10-K",
+   "filed_at": "2026-02-17",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001510295-26-000009",
+   "cik": "0001510295",
+   "company_name": "Marathon Petroleum Corp",
+   "form": "10-K",
+   "filed_at": "2026-02-26",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001104659-26-019419",
+   "cik": "0001063761",
+   "company_name": "SIMON PROPERTY GROUP INC.",
+   "form": "10-K",
+   "filed_at": "2026-02-25",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0000040987-26-000003",
+   "cik": "0000040987",
+   "company_name": "GENUINE PARTS CO",
+   "form": "10-K",
+   "filed_at": "2026-02-20",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0000027419-26-000016",
+   "cik": "0000027419",
+   "company_name": "TARGET CORP",
+   "form": "10-K",
+   "filed_at": "2026-03-11",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001628280-26-067038",
+   "cik": "0000898293",
+   "company_name": "JABIL INC",
+   "form": "10-K",
+   "filed_at": "20261023",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0000920148-26-000111",
+   "cik": "0000920148",
+   "company_name": "LABCORP HOLDINGS INC.",
+   "form": "10-K",
+   "filed_at": "2026-02-24",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001493152-26-054068",
+   "cik": "0001584693",
+   "company_name": "SafeSpace Global Corp",
+   "form": "10-K",
+   "filed_at": "20261125",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001213900-26-104650",
+   "cik": "0001422892",
+   "company_name": "Singularity Future Technology Ltd.",
+   "form": "10-K",
+   "filed_at": "20260929",
+   "stratum": "normal"
+  }
+ ],
+ "fresh_3": [
+  {
+   "accession_number": "0000940944-26-000025",
+   "cik": "0000940944",
+   "company_name": "DARDEN RESTAURANTS INC",
+   "form": "10-K",
+   "filed_at": "2026-07-24",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000352541-26-000007",
+   "cik": "0000352541",
+   "company_name": "ALLIANT ENERGY CORP",
+   "form": "10-K",
+   "filed_at": "2026-02-20",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001300514-26-000013",
+   "cik": "0001300514",
+   "company_name": "LAS VEGAS SANDS CORP",
+   "form": "10-K",
+   "filed_at": "2026-02-06",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001335258-26-000009",
+   "cik": "0001335258",
+   "company_name": "Live Nation Entertainment, Inc.",
+   "form": "10-K",
+   "filed_at": "2026-02-19",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001213900-26-098862",
+   "cik": "0001158780",
+   "company_name": "Pluri Inc.",
+   "form": "10-K",
+   "filed_at": "20260910",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000821189-26-000054",
+   "cik": "0000821189",
+   "company_name": "EOG RESOURCES INC",
+   "form": "10-K",
+   "filed_at": "2026-02-24",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001045810-26-000021",
+   "cik": "0001045810",
+   "company_name": "NVIDIA CORP",
+   "form": "10-K",
+   "filed_at": "2026-02-25",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001213900-26-103762",
+   "cik": "0001842556",
+   "company_name": "EON Resources Inc.",
+   "form": "10-K",
+   "filed_at": "20260928",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000002969-26-000050",
+   "cik": "0000002969",
+   "company_name": "Air Products & Chemicals, Inc.",
+   "form": "10-K",
+   "filed_at": "20261119",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001123360-26-000008",
+   "cik": "0001123360",
+   "company_name": "GLOBAL PAYMENTS INC",
+   "form": "10-K",
+   "filed_at": "2026-02-20",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000829224-26-000162",
+   "cik": "0000829224",
+   "company_name": "STARBUCKS CORP",
+   "form": "10-K",
+   "filed_at": "20261112",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001193125-26-059296",
+   "cik": "0001389170",
+   "company_name": "Targa Resources Corp.",
+   "form": "10-K",
+   "filed_at": "2026-02-19",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001324404-26-000007",
+   "cik": "0001324404",
+   "company_name": "CF Industries Holdings, Inc.",
+   "form": "10-K",
+   "filed_at": "2026-02-25",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001437749-26-031469",
+   "cik": "0001005731",
+   "company_name": "IDT CORP",
+   "form": "10-K",
+   "filed_at": "20260929",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001193125-26-395536",
+   "cik": "0001191070",
+   "company_name": "Neuphoria Therapeutics Inc.",
+   "form": "10-K",
+   "filed_at": "20260918",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000783325-26-000018",
+   "cik": "0000783325",
+   "company_name": "WEC ENERGY GROUP, INC.",
+   "form": "10-K",
+   "filed_at": "2026-02-20",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001628280-26-074759",
+   "cik": "0000043920",
+   "company_name": "GREIF, INC",
+   "form": "10-K",
+   "filed_at": "20261118",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000074208-26-000013",
+   "cik": "0000074208",
+   "company_name": "UDR, Inc.",
+   "form": "10-K",
+   "filed_at": "2026-02-17",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001628280-26-075495",
+   "cik": "0000052988",
+   "company_name": "JACOBS SOLUTIONS INC.",
+   "form": "10-K",
+   "filed_at": "20261123",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001104659-26-124512",
+   "cik": "0000928465",
+   "company_name": "AMCON DISTRIBUTING CO",
+   "form": "10-K",
+   "filed_at": "20261109",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001493152-26-039471",
+   "cik": "0001083743",
+   "company_name": "Flux Power Holdings, Inc.",
+   "form": "10-K",
+   "filed_at": "20260820",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001289490-26-000011",
+   "cik": "0001289490",
+   "company_name": "Extra Space Storage Inc.",
+   "form": "10-K",
+   "filed_at": "2026-02-20",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001683168-26-005836",
+   "cik": "0001157075",
+   "company_name": "PharmaCyte Biotech, Inc.",
+   "form": "10-K",
+   "filed_at": "2026-07-29",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001739940-26-000006",
+   "cik": "0001739940",
+   "company_name": "Cigna Group",
+   "form": "10-K",
+   "filed_at": "2026-02-26",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000092230-26-000030",
+   "cik": "0000092230",
+   "company_name": "TRUIST FINANCIAL CORP",
+   "form": "10-K",
+   "filed_at": "2026-02-24",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001520138-26-000332",
+   "cik": "0001580149",
+   "company_name": "BIOVIE INC.",
+   "form": "10-K",
+   "filed_at": "20260813",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000872589-26-000008",
+   "cik": "0000872589",
+   "company_name": "REGENERON PHARMACEUTICALS, INC.",
+   "form": "10-K",
+   "filed_at": "2026-02-04",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001628280-26-063492",
+   "cik": "0001997652",
+   "company_name": "Tamboran Resources Corp",
+   "form": "10-K",
+   "filed_at": "20260925",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001051470-26-000016",
+   "cik": "0001051470",
+   "company_name": "CROWN CASTLE INC.",
+   "form": "10-K",
+   "filed_at": "2026-02-23",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001628280-26-067689",
+   "cik": "0000717954",
+   "company_name": "UNIFIRST CORP",
+   "form": "10-K",
+   "filed_at": "20261028",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000109563-26-000033",
+   "cik": "0000109563",
+   "company_name": "APPLIED INDUSTRIAL TECHNOLOGIES INC",
+   "form": "10-K",
+   "filed_at": "20260813",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0000915913-26-000018",
+   "cik": "0000915913",
+   "company_name": "ALBEMARLE CORP",
+   "form": "10-K",
+   "filed_at": "2026-02-11",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001565687-26-000073",
+   "cik": "0001565687",
+   "company_name": "Intapp, Inc.",
+   "form": "10-K",
+   "filed_at": "20260814",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001555280-26-000011",
+   "cik": "0001555280",
+   "company_name": "Zoetis Inc.",
+   "form": "10-K",
+   "filed_at": "2026-02-12",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001490906-26-000039",
+   "cik": "0001490906",
+   "company_name": "Capitol Federal Financial, Inc.",
+   "form": "10-K",
+   "filed_at": "20261125",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001493152-26-044147",
+   "cik": "0001836754",
+   "company_name": "Legacy Education Inc.",
+   "form": "10-K",
+   "filed_at": "20260924",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001493152-26-044008",
+   "cik": "0001963088",
+   "company_name": "AtlasClear Holdings, Inc.",
+   "form": "10-K",
+   "filed_at": "20260924",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001193125-26-477609",
+   "cik": "0001005210",
+   "company_name": "SUBURBAN PROPANE PARTNERS LP",
+   "form": "10-K",
+   "filed_at": "20261125",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001364954-26-000021",
+   "cik": "0001364954",
+   "company_name": "CHEGG, INC",
+   "form": "10-K",
+   "filed_at": "2026-03-09",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001511737-26-000056",
+   "cik": "0001511737",
+   "company_name": "Ubiquiti Inc.",
+   "form": "10-K",
+   "filed_at": "20260821",
+   "stratum": "merged"
+  },
+  {
+   "accession_number": "0001213900-26-094478",
+   "cik": "0001733861",
+   "company_name": "REST EZ Inc.",
+   "form": "10-K",
+   "filed_at": "20260828",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001193125-26-259683",
+   "cik": "0001002047",
+   "company_name": "NetApp, Inc.",
+   "form": "10-K",
+   "filed_at": "2026-06-05",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0000882095-26-000006",
+   "cik": "0000882095",
+   "company_name": "GILEAD SCIENCES, INC.",
+   "form": "10-K",
+   "filed_at": "2026-02-24",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0000097745-26-000018",
+   "cik": "0000097745",
+   "company_name": "THERMO FISHER SCIENTIFIC INC.",
+   "form": "10-K",
+   "filed_at": "2026-02-26",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001193125-26-083899",
+   "cik": "0001067983",
+   "company_name": "BERKSHIRE HATHAWAY INC",
+   "form": "10-K",
+   "filed_at": "2026-03-02",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001628280-26-008131",
+   "cik": "0000019617",
+   "company_name": "JPMORGAN CHASE & CO",
+   "form": "10-K",
+   "filed_at": "2026-02-13",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001213900-26-109029",
+   "cik": "0001941029",
+   "company_name": "Advanced Biomed Inc.",
+   "form": "10-K",
+   "filed_at": "20261013",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0000866273-26-000057",
+   "cik": "0000866273",
+   "company_name": "MATRIX SERVICE CO",
+   "form": "10-K",
+   "filed_at": "20260903",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0001193125-26-368246",
+   "cik": "0001831096",
+   "company_name": "Great Elm Group, Inc.",
+   "form": "10-K",
+   "filed_at": "20260826",
+   "stratum": "normal"
+  },
+  {
+   "accession_number": "0000060667-26-000029",
+   "cik": "0000060667",
+   "company_name": "LOWES COMPANIES INC",
+   "form": "10-K",
+   "filed_at": "2026-03-23",
+   "stratum": "normal"
+  }
+ ]
+}

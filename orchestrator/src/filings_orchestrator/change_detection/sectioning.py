@@ -20,6 +20,16 @@ contents anchor links, whose targets bound the section. A filing whose section c
 located by any tier, or whose extraction is degenerate, yields no blocks — a coverage gap
 that is queryable (block_count = 0) and logged, not a silent drop.
 
+Not every filer bolds its factor headings. Many bold only the GROUP heading ("Risks Related
+to Our Indebtedness") and italicise each factor's heading, which bold-only splitting folds
+into one block per group (Amgen: 24 factors in one 36k-char block). So an italic run that
+opens a paragraph also starts a block, provided a structural check passes: the text before
+it finishes a sentence or is a heading, the italic run itself reads as a heading sentence,
+and a factor-sized body follows. That check is what keeps italic bullet sub-items,
+footnotes, cross-references and wrapped headings from cutting a factor in two; only italic
+cuts are ever undone, never a bold boundary. It was fitted on 40 hand-labelled cuts and
+checked on two fresh samples of real 10-Ks (`orchestrator/eval/segmentation_check.py`).
+
 Filers format their HTML differently, so this is best-effort with a fallback: when
 no usable bold-header structure is found (older or oddly-formatted filings), we fall
 back to merging paragraphs into fixed-size blocks. Either way each block carries a
@@ -33,6 +43,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Iterable
 
 from bs4 import BeautifulSoup
 from bs4.element import NavigableString, Tag
@@ -54,6 +65,41 @@ _MIN_HEADERS_FOR_STRUCTURE = 2
 # Target block size for the fallback path, in characters — a few paragraphs, roughly
 # one risk factor's worth.
 _FALLBACK_TARGET_CHARS = 1800
+
+# Italic factor headings. Many filers bold only the GROUP heading ("Risks Related to Our
+# Indebtedness") and set each factor's own heading in italics, so splitting on bold alone
+# folds a whole group into one block (Amgen: 24 factors in one 36k-char block). A non-bold
+# italic run that OPENS a paragraph and is at least `_MIN_HEADER_CHARS` long is a candidate
+# cut; italics mid-paragraph (defined terms, cross-references, emphasis) never are. Italics
+# also mark things that are not factor headings (bullet sub-items, footnotes, a heading
+# wrapped across lines), so each candidate must also pass a structural check
+# (`_keep_italic_cut`).
+# The piece an italic cut starts must be at least this long: a real factor has a body.
+_MIN_ITALIC_PIECE_CHARS = 300
+_BLOCK_TAGS = frozenset({"p", "div", "li", "td", "h1", "h2", "h3", "h4", "h5", "h6"})
+_ITALIC_STYLE_RE = re.compile(r"font-style\s*:\s*italic")
+# Page-break noise that lands mid-text in an HTML 10-K: a page number and a running
+# "Table of Contents" link. Stripped before checking how the previous piece ends.
+_PAGE_NOISE_RE = re.compile(r"\s*(?:\d{1,3}|table of contents)\s*$", re.IGNORECASE)
+# A running page footer: up to six capitalised words right after a sentence end, at a
+# page break (only applied where a page number was just stripped).
+_PAGE_FOOTER_RE = re.compile(r"([.?:)])(?:\s+[A-Z][\w&.,'\u2019-]*){1,6}$")
+# The same footer with the page number first ("... banks. 24 Truist Financial Corporation").
+_NUMBERED_FOOTER_RE = re.compile(r"([.?:)])\s+\d{1,3}(?:\s+[A-Z][\w&.,'\u2019-]*){1,6}$")
+# The section's own title, tolerant of the fragmented words inline-XBRL produces
+# ("Ris k Factors"), compared with all whitespace removed.
+_SECTION_TITLE_TAIL_RE = re.compile(r"item1a[.:\u2014\u2013-]*riskfactors[.:]?$")
+# Stripped before looking at how a piece ends: closing quotes, plus the zero-width and
+# non-breaking spaces that HTML 10-Ks scatter between paragraphs.
+_TRAILING_NOISE = "\"'\u201d\u2019 \u200b\u00a0\ufeff"
+# A group heading: "Risks Related to ...", "General Risks", or a short ALL-CAPS label.
+_GROUP_LABEL_RE = re.compile(
+    r"^(?:(?:risks?|factors)\s+(?:related|relating|associated|pertaining|specific)\s+(?:to|with)\b"
+    r"|(?:general|other|additional)\s+(?:risks?|risk\s+factors)\b)",
+    re.IGNORECASE,
+)
+_GROUP_LABEL_MAX_CHARS = 150
+_SECTION_TITLE_MAX_CHARS = 40
 
 # CSS font-weight values (and named weights) that render as bold.
 _BOLD_WEIGHTS = frozenset({"bold", "bolder", "600", "700", "800", "900"})
@@ -114,12 +160,17 @@ class RiskFactorBlock(BaseModel):
 
 
 class _Segment(BaseModel):
-    """A run of same-boldness text, with its offsets in the joined document string."""
+    """A run of same-boldness text, with its offsets in the joined document string.
+
+    `italic_heads` are the (offset, length) spans, relative to `text`, of the italic
+    headings that open a paragraph inside this (non-bold) run: candidate factor boundaries.
+    """
 
     bold: bool
     text: str
     start: int
     end: int
+    italic_heads: list[tuple[int, int]] = []
 
 
 def _normalize_ws(text: str) -> str:
@@ -146,6 +197,93 @@ def _is_bold(node: NavigableString) -> bool:
     return False
 
 
+def _is_italic(node: NavigableString) -> bool:
+    """True if any ancestor renders `node` italic (an <i>/<em> tag or a font-style)."""
+    for parent in node.parents:
+        if not isinstance(parent, Tag):
+            continue
+        if parent.name in ("i", "em"):
+            return True
+        style = parent.get("style")
+        if isinstance(style, str) and _ITALIC_STYLE_RE.search(style):
+            return True
+    return False
+
+
+def _block_ancestor(node: NavigableString) -> Tag | None:
+    """The nearest paragraph-level element holding `node`."""
+    for parent in node.parents:
+        if isinstance(parent, Tag) and parent.name in _BLOCK_TAGS:
+            return parent
+    return None
+
+
+class _Run:
+    """A run of same-boldness text being accumulated, with its italic-heading spans."""
+
+    def __init__(self, bold: bool, text: str) -> None:
+        self.bold = bold
+        self.text = text
+        self.italic_heads: list[tuple[int, int]] = []
+
+
+def _build_runs(strings: Iterable[NavigableString]) -> list[_Run]:
+    """Coalesce the document's strings into runs of same-boldness text, recording where a
+    paragraph-opening italic heading sits inside each non-bold run.
+
+    A heading starts at a non-bold italic string that is the first text of its paragraph
+    and extends over the italic strings that follow it in the same paragraph.
+    """
+    runs: list[_Run] = []
+    last_block: Tag | None = None
+    # (run, start offset, end offset, paragraph) of the italic heading being read.
+    open_head: tuple[_Run, int, int, Tag | None] | None = None
+
+    def close_head() -> None:
+        if open_head is not None:
+            run, start, end, _ = open_head
+            if end - start >= _MIN_HEADER_CHARS:
+                run.italic_heads.append((start, end - start))
+
+    for string in strings:
+        text = _normalize_ws(str(string))
+        if not text:
+            continue
+        bold = _is_bold(string)
+        block = _block_ancestor(string)
+        opens_paragraph = block is not last_block
+        last_block = block
+        if runs and runs[-1].bold == bold:
+            run = runs[-1]
+            offset = len(run.text) + 1
+            run.text += " " + text
+        else:
+            run = _Run(bold, text)
+            runs.append(run)
+            offset = 0
+        italic = not bold and _is_italic(string)
+        if italic and opens_paragraph:
+            close_head()
+            open_head = (run, offset, offset + len(text), block)
+        elif italic and open_head is not None and open_head[0] is run and open_head[3] is block:
+            open_head = (run, open_head[1], offset + len(text), block)
+        elif (
+            open_head is not None
+            and open_head[0] is run
+            and open_head[3] is block
+            and not any(c.isalnum() for c in text)
+        ):
+            # A lone non-italic apostrophe or quote inside the heading ("…its customers"
+            # + "'" + "growing needs.") does not end it; the span grows only if italics
+            # resume.
+            pass
+        else:
+            close_head()
+            open_head = None
+    close_head()
+    return runs
+
+
 def _coalesced_segments(html: str) -> tuple[list[_Segment], str]:
     """Flatten the document into runs of same-boldness text, coalescing adjacent
     runs. Returns the segments (with offsets) and the joined lowercased text used to
@@ -154,18 +292,8 @@ def _coalesced_segments(html: str) -> tuple[list[_Segment], str]:
     for el in soup(["script", "style"]):
         el.decompose()
 
-    runs: list[tuple[bool, str]] = []
-    for string in soup.strings:
-        text = _normalize_ws(str(string))
-        if not text:
-            continue
-        bold = _is_bold(string)
-        if runs and runs[-1][0] == bold:
-            runs[-1] = (bold, runs[-1][1] + " " + text)
-        else:
-            runs.append((bold, text))
-
-    joined_lower = "\n".join(text for _, text in runs).lower()
+    runs = _build_runs(soup.strings)
+    joined_lower = "\n".join(run.text for run in runs).lower()
     return _segments_from_runs(runs), joined_lower
 
 
@@ -219,14 +347,22 @@ def _locate_risk_factors(joined_lower: str, segments: list[_Segment]) -> tuple[i
     return _widest_span(ref_starts, ends)
 
 
-def _segments_from_runs(runs: list[tuple[bool, str]]) -> list[_Segment]:
-    """Build offset-carrying segments from (bold, text) runs — the tail shared by the
-    coalescer and the anchor locator."""
+def _segments_from_runs(runs: list[_Run]) -> list[_Segment]:
+    """Build offset-carrying segments from runs — the tail shared by the coalescer and
+    the anchor locator."""
     segments: list[_Segment] = []
     pos = 0
-    for bold, text in runs:
-        segments.append(_Segment(bold=bold, text=text, start=pos, end=pos + len(text)))
-        pos += len(text) + 1
+    for run in runs:
+        segments.append(
+            _Segment(
+                bold=run.bold,
+                text=run.text,
+                start=pos,
+                end=pos + len(run.text),
+                italic_heads=run.italic_heads,
+            )
+        )
+        pos += len(run.text) + 1
     return segments
 
 
@@ -276,21 +412,14 @@ def _locate_via_toc_anchors(html: str) -> list[_Segment] | None:
     if start_el is None or end_el is None:
         return None
 
-    runs: list[tuple[bool, str]] = []
-    for node in start_el.next_elements:
-        if node is end_el:
-            break
-        if not isinstance(node, NavigableString):
-            continue
-        text = _normalize_ws(str(node))
-        if not text:
-            continue
-        bold = _is_bold(node)
-        if runs and runs[-1][0] == bold:
-            runs[-1] = (bold, runs[-1][1] + " " + text)
-        else:
-            runs.append((bold, text))
-    return _segments_from_runs(runs)
+    def strings_between() -> Iterable[NavigableString]:
+        for node in start_el.next_elements:
+            if node is end_el:
+                return
+            if isinstance(node, NavigableString):
+                yield node
+
+    return _segments_from_runs(_build_runs(strings_between()))
 
 
 def _segments_in_span(segments: list[_Segment], span: tuple[int, int]) -> list[_Segment]:
@@ -304,30 +433,156 @@ def _segments_in_span(segments: list[_Segment], span: tuple[int, int]) -> list[_
         lo, hi = max(seg.start, start), min(seg.end, end)
         if hi <= lo:
             continue
-        text = seg.text[lo - seg.start : hi - seg.start].strip()
-        if text:
-            clipped.append(_Segment(bold=seg.bold, text=text, start=lo, end=hi))
+        raw = seg.text[lo - seg.start : hi - seg.start]
+        text = raw.strip()
+        if not text:
+            continue
+        # Re-base the italic-heading spans onto the clipped, stripped text.
+        shift = (lo - seg.start) + (len(raw) - len(raw.lstrip()))
+        heads = [
+            (off - shift, n)
+            for off, n in seg.italic_heads
+            if off - shift >= 0 and off - shift + n <= len(text)
+        ]
+        clipped.append(_Segment(bold=seg.bold, text=text, start=lo, end=hi, italic_heads=heads))
     return clipped
 
 
+def _strip_page_noise(text: str) -> str:
+    """Strip trailing page-break noise: page numbers, "Table of Contents" links, and a
+    running footer ("... capital. Truist Financial Corporation 23") that sits between a
+    sentence's end and a page number."""
+    previous = None
+    while previous != text:
+        previous = text
+        text = _PAGE_NOISE_RE.sub("", text)
+        if text != previous:
+            text = _PAGE_FOOTER_RE.sub(r"\1", text)
+        text = _NUMBERED_FOOTER_RE.sub(r"\1", text)
+    return text
+
+
+def _is_group_label(text: str) -> bool:
+    """A group heading ("Risks Related to Our Indebtedness", "GENERAL RISKS"), not a factor."""
+    text = text.strip()
+    if not text or len(text) > _GROUP_LABEL_MAX_CHARS:
+        return False
+    return bool(_GROUP_LABEL_RE.match(text)) or (text.isupper() and any(c.isalpha() for c in text))
+
+
+def _keep_italic_cut(previous: str, heading: str, piece: str, after_bold: bool) -> bool:
+    """Whether an italic-heading cut is a real factor boundary.
+
+    Italic text that opens a paragraph is not always a factor heading: it can be a bullet
+    sub-item, a footnote, a defined term, or the second line of a wrapped heading. A real
+    boundary has a finished thought before it and a heading-shaped sentence after it:
+
+      * the previous piece ends a sentence (. ? : or a closing parenthesis), is a group
+        heading, or ends in bold text (`after_bold`: a group heading, however short or
+        long, sits right before the cut), once page-break noise ("12 Table of Contents")
+        is stripped;
+      * the heading ends a sentence (. ? :), directly or with the punctuation just past
+        the italics, or is itself a group heading;
+      * the heading starts with a capital letter (bullets and continuations do not);
+      * the piece it starts has a body of at least `_MIN_ITALIC_PIECE_CHARS`.
+    """
+    prev = _strip_page_noise(previous.rstrip(_TRAILING_NOISE)).rstrip(_TRAILING_NOISE)
+    compact_tail = re.sub(r"\s+", "", prev[-_SECTION_TITLE_MAX_CHARS:].lower())
+    if (
+        len(prev) <= _SECTION_TITLE_MAX_CHARS and _RF_HEADING_RE.match(prev.lower())
+    ) or _SECTION_TITLE_TAIL_RE.search(compact_tail):
+        # The section's own title ("ITEM 1A. RISK FACTORS") is what precedes it: this is
+        # an italic intro paragraph, not a factor. Cutting would only detach the title.
+        return False
+    head = heading.rstrip(_TRAILING_NOISE)
+    after_head = piece[len(heading) :].lstrip(_TRAILING_NOISE)
+    prev_ok = after_bold or prev.endswith((".", "?", ":", ")")) or _is_group_label(prev)
+    head_ok = (
+        head.endswith((".", "?", ":"))
+        or after_head.startswith((".", "?", ":"))
+        or _is_group_label(head)
+    )
+    has_body = len(piece) >= _MIN_ITALIC_PIECE_CHARS
+    return prev_ok and head_ok and _starts_like_heading(heading) and has_body
+
+
+def _starts_like_heading(heading: str) -> bool:
+    """A capitalised first word, or a lowercase brand name ("net2phone", "eBay"). Bullets
+    and mid-sentence continuations ("and Analysis of ...") fail."""
+    first = heading.split(" ", 1)[0]
+    if first[:1].isupper():
+        return True
+    return first[:1].isalpha() and any(c.isdigit() or c.isupper() for c in first[1:])
+
+
+class _Piece:
+    """A candidate block: its heading, its text, whether an italic heading opened it (so a
+    later check may undo the cut), and whether its text ends in bold."""
+
+    def __init__(self, heading: str | None, text: str, *, italic: bool, ends_bold: bool) -> None:
+        self.heading = heading
+        self.text = text
+        self.italic = italic
+        self.ends_bold = ends_bold
+
+
 def _split_on_headers(segments: list[_Segment]) -> list[tuple[str | None, str]]:
-    """Group segments into blocks, starting a new block at each bold header. A header
-    is a bold segment of at least `_MIN_HEADER_CHARS`. Text before the first header
-    (the section intro) becomes a headingless block."""
-    blocks: list[tuple[str | None, str]] = []
-    heading: str | None = None
-    buffer: str | None = None
-    for seg in segments:
-        if seg.bold and len(seg.text) >= _MIN_HEADER_CHARS:
-            if buffer is not None:
-                blocks.append((heading, buffer))
-            heading, buffer = seg.text, seg.text
-        elif buffer is None:
-            heading, buffer = None, seg.text
+    """Group segments into blocks, starting a new block at each bold header and at each
+    italic factor heading that passes `_keep_italic_cut`. A bold header is a bold segment
+    of at least `_MIN_HEADER_CHARS`. Text before the first header (the section intro)
+    becomes a headingless block.
+
+    Every italic cut is made first, then judged against the pieces it produced; a rejected
+    cut is undone (its piece rejoins the block before it). Only italic cuts are ever
+    undone: a bold boundary always stands.
+    """
+    pieces: list[_Piece] = []
+
+    def append_text(text: str, bold: bool) -> None:
+        if not text:
+            return
+        if pieces:
+            pieces[-1].text += " " + text
+            if text.strip(_TRAILING_NOISE):  # invisible filler does not end a bold label
+                pieces[-1].ends_bold = bold
         else:
-            buffer += " " + seg.text
-    if buffer is not None:
-        blocks.append((heading, buffer))
+            pieces.append(_Piece(None, text, italic=False, ends_bold=bold))
+
+    for seg in segments:
+        if seg.bold:
+            if len(seg.text) >= _MIN_HEADER_CHARS:
+                pieces.append(_Piece(seg.text, seg.text, italic=False, ends_bold=True))
+            else:
+                append_text(seg.text, bold=True)
+            continue
+        # An italic heading at the very start of the section is just the intro's start.
+        heads = {off: n for off, n in seg.italic_heads if off > 0 or pieces}
+        bounds = sorted({0, *heads, len(seg.text)})
+        for k in range(len(bounds) - 1):
+            start, stop = bounds[k], bounds[k + 1]
+            body = seg.text[start:stop].strip()
+            if start in heads:
+                heading = seg.text[start : start + heads[start]].strip()
+                pieces.append(_Piece(heading, body, italic=True, ends_bold=False))
+            else:
+                append_text(body, bold=False)
+
+    blocks: list[tuple[str | None, str]] = []
+    for i, piece in enumerate(pieces):
+        if (
+            piece.italic
+            and blocks
+            and not _keep_italic_cut(
+                pieces[i - 1].text,
+                piece.heading or "",
+                piece.text,
+                after_bold=pieces[i - 1].ends_bold,
+            )
+        ):
+            kept_heading, kept_body = blocks[-1]
+            blocks[-1] = (kept_heading, kept_body + " " + piece.text)
+            continue
+        blocks.append((piece.heading, piece.text))
     return blocks
 
 

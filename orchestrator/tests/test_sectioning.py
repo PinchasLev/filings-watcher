@@ -276,3 +276,158 @@ def test_large_section_under_cap_is_kept() -> None:
     blocks = segment_risk_factors(_oversize_tenk(1500))  # ~110k chars
     total = sum(len(b.text) for b in blocks)
     assert blocks and 1500 < total < 400_000
+
+
+# --- Italic factor headings under bold group headings -------------------------------------
+#
+# Many filers bold only the GROUP heading and italicise each factor's heading. Splitting on
+# bold alone folds the whole group into one block; these cases pin the italic split and the
+# structural check that keeps italics which are NOT factor headings from cutting a factor.
+
+
+def _italic_section(groups: list[tuple[str, list[str]]], *, intro: str = _INTRO) -> str:
+    """A Risk Factors section whose group headings are bold and whose factor headings are
+    italic paragraphs (each followed by a body paragraph)."""
+    parts = [f"<div>{intro}</div>"]
+    for group, headings in groups:
+        parts.append(f'<div style="font-weight:bold">{group}</div>')
+        for heading in headings:
+            parts.append(f"<p><i>{heading}</i></p><p>{_BODY} {_BODY}</p>")
+    return (
+        '<html><body><div style="font-weight:bold">Item 1A. Risk Factors</div>'
+        + "".join(parts)
+        + _TAIL
+        + "</body></html>"
+    )
+
+
+_GROUPS = [
+    (
+        "Risks Related to Our Business",
+        [
+            "Our revenue is concentrated among a small number of large customers.",
+            "We have a history of operating losses and may never achieve profitability.",
+        ],
+    ),
+    (
+        "Risks Related to Our Indebtedness",
+        ["Our substantial indebtedness could adversely affect our financial condition."],
+    ),
+]
+
+
+def test_italic_factor_headings_split_into_their_own_blocks() -> None:
+    blocks = segment_risk_factors(_italic_section(_GROUPS))
+    headings = [b.heading for b in blocks]
+    for _, factor_headings in _GROUPS:
+        for heading in factor_headings:
+            assert heading in headings
+    # One factor per block: the indebtedness factor does not carry the business factors.
+    debt = next(b for b in blocks if b.heading and "indebtedness could" in b.heading)
+    assert "operating losses" not in debt.text
+
+
+def test_bold_only_structure_is_unchanged() -> None:
+    # A filing that bolds every factor heading segments exactly as before: no italics, no
+    # new cuts, identical blocks and hashes.
+    html = _tenk("Item 1A. Risk Factors")
+    blocks = segment_risk_factors(html)
+    assert len(blocks) == 4
+    assert [b.block_hash for b in blocks] == [_block_hash(b.text) for b in blocks]
+
+
+def test_mid_paragraph_italics_do_not_split() -> None:
+    # A defined term or cross-reference in italics inside a paragraph is not a heading.
+    body = (
+        "We rely on the <i>Master Services Agreement with our largest customer</i> for much "
+        "of our revenue. " + _BODY
+    )
+    html = _italic_section(_GROUPS).replace(f"<p>{_BODY} {_BODY}</p>", f"<p>{body}</p>", 1)
+    blocks = segment_risk_factors(html)
+    assert not any(b.heading and "Master Services" in b.heading for b in blocks)
+
+
+def test_italic_bullet_sub_items_do_not_split() -> None:
+    # Italic sub-items of one factor (bullets, no capital start) stay inside that factor.
+    bullets = "".join(
+        f"<p><i>• the loss of a key customer contract in region {n}</i>; and</p><p>{_BODY}</p>"
+        for n in range(3)
+    )
+    groups = [("Risks Related to Our Business", ["Our revenue is concentrated in few customers."])]
+    html = _italic_section(groups).replace("</p>" + _TAIL, "</p>" + bullets + _TAIL)
+    blocks = segment_risk_factors(html)
+    assert not any(b.heading and b.heading.startswith("•") for b in blocks)
+
+
+def test_italic_heading_after_unfinished_sentence_does_not_split() -> None:
+    # A heading wrapped across lines: the italic "continuation" follows a sentence that has
+    # not ended, so it is not a new factor.
+    html = (
+        '<html><body><div style="font-weight:bold">Item 1A. Risk Factors</div>'
+        f"<div>{_INTRO}</div>"
+        '<div style="font-weight:bold">Risks Related to Our Business</div>'
+        f"<p><i>Our revenue is concentrated among a small number of customers.</i></p>"
+        f"<p>{_BODY} and the outcome depends on</p>"
+        f"<p><i>Developments That Remain Outside Our Control and Are Hard to Predict.</i></p>"
+        f"<p>{_BODY} {_BODY}</p>" + _TAIL + "</body></html>"
+    )
+    blocks = segment_risk_factors(html)
+    assert not any(b.heading and b.heading.startswith("Developments") for b in blocks)
+
+
+def test_italic_intro_paragraph_stays_with_the_section_title() -> None:
+    # An italic intro right after "Item 1A. Risk Factors" is not a factor; cutting there
+    # would only detach the title and change the intro block's hash for no reason.
+    intro = (
+        "<i>Investing in our securities involves a high degree of risk. You should carefully "
+        "consider the risks described below.</i> " + _BODY
+    )
+    blocks = segment_risk_factors(_italic_section(_GROUPS, intro=intro))
+    assert blocks[0].heading is None
+    assert blocks[0].text.startswith("Item 1A. Risk Factors")
+
+
+def test_italic_heading_after_short_bold_sub_label_splits() -> None:
+    # A short bold label ("Credit Risk") is under the bold-heading length floor, so it is
+    # appended as text; the italic factor after it is still a boundary.
+    groups = [
+        ("Risks Related to Our Business", ["Weak economic conditions could harm our results."]),
+    ]
+    extra = (
+        '<div style="font-weight:bold">Credit Risk</div>'
+        "<p><i>Deteriorating credit quality could adversely impact the Company</i>.</p>"
+        f"<p>{_BODY} {_BODY}</p>"
+    )
+    html = _italic_section(groups).replace(_TAIL, extra + _TAIL)
+    blocks = segment_risk_factors(html)
+    credit = [b for b in blocks if b.heading and b.heading.startswith("Deteriorating credit")]
+    assert len(credit) == 1
+    assert "Weak economic conditions" not in credit[0].text
+
+
+def test_page_footer_between_factors_does_not_block_a_split() -> None:
+    # "... affect us. 24 Acme Financial Corporation" is a running page footer, not an
+    # unfinished sentence.
+    html = _italic_section(_GROUPS).replace(
+        f"{_BODY} {_BODY}</p><p><i>We have a history",
+        f"{_BODY} {_BODY} 24 Acme Financial Corporation</p><p><i>We have a history",
+    )
+    assert "Acme Financial Corporation" in html
+    blocks = segment_risk_factors(html)
+    assert any(b.heading and b.heading.startswith("We have a history") for b in blocks)
+
+
+def test_non_italic_apostrophe_does_not_cut_a_heading_short() -> None:
+    # "...meet its customers" + "'" (not italic) + " growing needs." is one heading.
+    groups = [("Risks Related to Our Business", ["Our revenue is concentrated in few customers."])]
+    extra = (
+        "<p><i>We may not be able to scale quickly enough to meet our customers</i>\u2019"
+        "<i> growing needs.</i></p>"
+        f"<p>{_BODY} {_BODY}</p>"
+    )
+    html = _italic_section(groups).replace(_TAIL, extra + _TAIL)
+    blocks = segment_risk_factors(html)
+    prefix = "We may not be able to scale"
+    scaled = [b for b in blocks if b.heading and b.heading.startswith(prefix)]
+    assert len(scaled) == 1
+    assert scaled[0].heading is not None and scaled[0].heading.endswith("growing needs.")

@@ -39,7 +39,7 @@ uv run --project orchestrator python orchestrator/eval/run_realization_eval.py
 Needs `ANTHROPIC_API_KEY`. Drift check: the printed `prompt_sha` must equal the hash inside
 `realization_version()` — if you change the production prompt, re-run and re-check the number.
 
-# Risk-factor segmentation check
+## Risk-factor segmentation check
 
 `segmentation_check.py` compares a baseline copy of `change_detection/sectioning.py` with the
 current one over real 10-Ks (fetched from EDGAR once and cached) and logs every italic-heading
@@ -56,7 +56,7 @@ EDGAR_USER_AGENT=... uv run --project orchestrator python orchestrator/eval/segm
     --baseline /tmp/base.py --cache /tmp/seg_html --out /tmp/seg_results.json
 ```
 
-## Result driving the italic-heading change
+### Result driving the italic-heading change
 
 Labels by hand: a kept cut is right (a new factor starts), wrong (it cuts inside one factor),
 or harmless (an intro paragraph or the summary list split off); a rejected cut is a miss if a

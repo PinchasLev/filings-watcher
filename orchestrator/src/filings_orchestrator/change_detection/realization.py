@@ -77,7 +77,9 @@ class RealizationVerdict(BaseModel):
         description=(
             "One sentence stating how the quoted disclosure realizes THIS risk. Assert ONLY what "
             "the quote and the risk factor already say — introduce no name, title, role, number, "
-            "or fact that is not present verbatim in the quote or the risk-factor text."
+            "or fact that is not present verbatim in the quote or the risk-factor text. Refer to "
+            "the event by what it discloses or by its filing date, never by its number in the list "
+            'above (not "event 3"): whoever reads this sentence never sees that list.'
         ),
     )
     confidence: float = Field(
@@ -133,7 +135,10 @@ _SYSTEM_PROMPT = (
     "retention risk); adjusting severance or retention terms; raising capital. These change the "
     "exposure; they are NOT the consequence the risk warned about. Also reject: a merely related "
     "topic; a peripheral facet the factor mentions in passing (a labor-costs risk is NOT realized "
-    "by a CEO appointment); a generic quarterly earnings release; a big salient event (a merger, a "
+    "by a CEO appointment); a quarterly earnings release or other results disclosure whose text "
+    "does not itself connect the result to this risk — a decline in revenue, margins, or earnings "
+    "lands a risk only when the filing says in words that the decline comes from what the factor "
+    "names, and a figure alone never does; a big salient event (a merger, a "
     "large acquisition) matched to a loosely-related risk merely because it is important; "
     "speculation that results 'would' or 'could' reflect the risk; and any link that requires "
     "INFERENCE rather than being explicitly disclosed.\n\n"
@@ -145,7 +150,9 @@ _SYSTEM_PROMPT = (
     "adverse consequence. If no span of the disclosure text states the consequence plainly, the "
     "risk is not realized: choose false. Never quote from the risk factor, from another event, or "
     "from your own words. Then in `evidence` state in one sentence how that quoted disclosure "
-    "realizes THIS risk — asserting ONLY what the quote and the risk factor already say. Do NOT "
+    "realizes THIS risk — asserting ONLY what the quote and the risk factor already say. Refer to "
+    "the event by what it discloses or by its filing date, never by its number in the list above "
+    '(not "event 3"): whoever reads this sentence never sees that list. Do NOT '
     "add any name, title, role, number, or fact not written verbatim in the quote or the risk "
     "factor; inventing an unstated detail (for example a job title the filing does not give) is a "
     "serious error even if it seems plausible. This is checked in code: every role or title "
@@ -155,12 +162,35 @@ _SYSTEM_PROMPT = (
 )
 
 
+# How much the judge is shown, beyond the prompt's words. Each is as much a part of the judgment as
+# the wording: cutting the factor text short or showing fewer events changes what the judge can
+# see, and so what it decides. They feed the version for that reason; before they did, a change to
+# any of them would have been read as the same judge and mixed into its verdicts.
+#
+# The first 900 characters of the risk factor's block.
+RISK_TEXT_CHARS = 900
+# Subsequent 8-K events offered per risk.
+MAX_EVENTS = 20
+# Per-event disclosure text, from the anchored Item body.
+EVENT_SOURCE_CHARS = 4000
+# Per-event EX-99 exhibits after the Item body. An earnings 8-K's Item 2.02 body says only that a
+# press release is attached; the release is where the company explains the quarter, and the judge
+# may count a decline as a risk coming true only when the filing itself makes that connection. The
+# classifier reads 16,000 characters of exhibits for one filing, but the judge reads up to
+# MAX_EVENTS events per risk, so it gets the opening of each event's exhibits: a release explains
+# the quarter up front and tabulates after (FMC's attribution of a decline to its off-patent
+# products sits at character ~3,400 of 41,700). Measured offline before shipping: about 1.8x the
+# input per call.
+EVENT_EXHIBIT_CHARS = 6000
+
+
 def prompt_fingerprint() -> str:
-    """Hash of everything that determines what the judge reads: the system prompt and the user
-    turn's layout. Reordering the turn changes the judgment as surely as rewording the prompt,
-    so both feed the version — otherwise a layout change would be silently reinterpreted under
-    the old tag."""
-    material = "\x00".join((_SYSTEM_PROMPT, _EVENTS_HEADER, _RISK_HEADER))
+    """Hash of everything that determines what the judge reads: the system prompt, the user turn's
+    layout, and how much of each input it is shown. Reordering the turn or shortening an input
+    changes the judgment as surely as rewording the prompt, so all of them feed the version —
+    otherwise the change would be silently reinterpreted under the old tag."""
+    shown = f"{RISK_TEXT_CHARS}|{MAX_EVENTS}|{EVENT_SOURCE_CHARS}|{EVENT_EXHIBIT_CHARS}"
+    material = "\x00".join((_SYSTEM_PROMPT, _EVENTS_HEADER, _RISK_HEADER, shown))
     return hashlib.sha256(material.encode("utf-8")).hexdigest()[:8]
 
 

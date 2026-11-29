@@ -7,6 +7,7 @@ config is needed. The DB is a tmp SQLite with migrations applied.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -27,8 +28,12 @@ from filings_orchestrator.change_detection import (
     realization_is_grounded,
     realization_version,
 )
-from filings_orchestrator.change_detection.realization import _build_user_prompt
-from filings_orchestrator.cli.track_realizations import realization_pass
+from filings_orchestrator.change_detection.realization import _SYSTEM_PROMPT, _build_user_prompt
+from filings_orchestrator.cli.track_realizations import (
+    _MAX_EVENT_EXHIBIT_CHARS,
+    _event_source_text,
+    realization_pass,
+)
 from filings_orchestrator.persistence import apply_migrations, open_engine
 from filings_orchestrator.persistence.repository import (
     RiskToTrack,
@@ -1030,3 +1035,122 @@ def test_gap_skips_an_edited_standing_factor(engine: Engine) -> None:
         )
         == []
     )
+
+
+# --- the press release, and the two prompt rules that ship with it ---
+
+
+def _attach_document(
+    engine: Engine, *, acc: str, item: str, body: str, exhibits: list[str] | None = None
+) -> None:
+    """Give a seeded 8-K a stored body: one Item section and any EX-99 exhibits, in order."""
+    sections = [{"number": item, "title": None, "text": body}]
+    exs = [
+        {"exhibit_type": f"EX-99.{i}", "document": f"ex99-{i}.htm", "url": "u", "text": t}
+        for i, t in enumerate(exhibits or [], start=1)
+    ]
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "UPDATE filings SET body_text=:b, body_size_bytes=:n, sections_json=:s, "
+                "exhibits_json=:e WHERE accession_number=:a"
+            ),
+            {"b": body, "n": len(body), "s": json.dumps(sections), "e": json.dumps(exs), "a": acc},
+        )
+
+
+_THIN_202 = "A copy of the press release is attached as Exhibit 99.1."
+_RELEASE_LEAD = (
+    "Revenue fell 17 percent. Volumes declined due to lower orders for products whose patents "
+    "expired, and price declined on planned pricing actions."
+)
+
+
+def test_event_source_text_appends_the_press_release_within_its_budget(engine: Engine) -> None:
+    """An earnings 8-K's Item body only points at the release; the explanation is in the release,
+    so the judge has to read it, but only its opening, within a per-event budget."""
+    _seed_8k(engine, acc="er", cik="C", filing_date="2026-07-29", item="2.02")
+    long_tail = " Segment table." * 2000  # far past the budget
+    _attach_document(
+        engine, acc="er", item="2.02", body=_THIN_202, exhibits=[_RELEASE_LEAD + long_tail]
+    )
+
+    source = _event_source_text(engine, "er", "2.02")
+
+    assert source.startswith(_THIN_202)  # the Item body still leads
+    assert _RELEASE_LEAD in source  # the release's opening is now readable
+    assert "[EX-99.1 — ex99-1.htm]" in source  # labelled exactly as the classifier labels it
+    exhibit_part = source[len(_THIN_202) :]
+    assert len(exhibit_part) < _MAX_EVENT_EXHIBIT_CHARS + 500  # bounded: budget plus labelling
+
+
+def test_event_source_text_without_exhibits_is_the_item_body_alone(engine: Engine) -> None:
+    _seed_8k(engine, acc="dep", cik="C", filing_date="2026-06-23", item="5.02")
+    body = "The Company announced that its Chief Financial Officer will depart."
+    _attach_document(engine, acc="dep", item="5.02", body=body)
+
+    assert _event_source_text(engine, "dep", "5.02") == body
+
+
+def test_pass_accepts_a_quote_taken_from_the_press_release(engine: Engine) -> None:
+    """The quote gate checks the quote against what the judge was shown, which now includes the
+    release, so the company's own attribution of a decline can be the receipt."""
+    _seed_risk(engine, acc="tenk", cik="C", filed_at="2026-02-01", explanation="Patents expired.")
+    _seed_8k(
+        engine,
+        acc="er",
+        cik="C",
+        filing_date="2026-07-29",
+        item="2.02",
+        event_type="earnings_release",
+        summary="Q2 results.",
+    )
+    _attach_document(engine, acc="er", item="2.02", body=_THIN_202, exhibits=[_RELEASE_LEAD])
+    model = _FakeRealModel(
+        RealizationVerdict(
+            is_realized=True,
+            event_index=1,
+            quote="Volumes declined due to lower orders for products whose patents expired",
+            evidence="The release attributes the decline to the products whose patents expired.",
+            confidence=0.8,
+        )
+    )
+
+    counts = realization_pass(
+        engine, model, model_name="m", judge_ver=_JV, realization_ver=_RV, limit=10
+    )
+
+    assert counts["realized"] == 1
+    assert counts["quote_rejected"] == 0
+
+
+def test_prompt_forbids_citing_an_event_by_its_number() -> None:
+    """ "Event 3" means nothing to a reader, and the invented-figure check refuses the claim over
+    the bare number. The instruction rides in both the prompt and the evidence field."""
+    rule = "never by its number in the list above"
+    assert rule in _SYSTEM_PROMPT
+    evidence_field = RealizationVerdict.model_json_schema()["properties"]["evidence"]
+    assert rule in evidence_field["description"]
+
+
+def test_prompt_requires_the_filing_to_connect_a_decline() -> None:
+    """A figure alone never lands a risk: the filing has to say, in words, that the result comes
+    from what the factor names. The blanket rejection of earnings releases is gone."""
+    assert "a figure alone never does" in _SYSTEM_PROMPT
+    assert "a generic quarterly earnings release" not in _SYSTEM_PROMPT
+
+
+def test_version_tracks_how_much_the_judge_is_shown() -> None:
+    """Cutting an input shorter changes what the judge can see, and so what it decides: each of
+    these settings has to move the version, or a change would be mixed into the old verdicts."""
+    import filings_orchestrator.change_detection.realization as r
+
+    before = prompt_fingerprint()
+    for name in ("RISK_TEXT_CHARS", "MAX_EVENTS", "EVENT_SOURCE_CHARS", "EVENT_EXHIBIT_CHARS"):
+        original = getattr(r, name)
+        try:
+            setattr(r, name, original + 1)
+            assert prompt_fingerprint() != before, name
+        finally:
+            setattr(r, name, original)
+    assert prompt_fingerprint() == before

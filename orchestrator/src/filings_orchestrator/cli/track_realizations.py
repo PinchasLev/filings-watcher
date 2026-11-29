@@ -27,6 +27,9 @@ from filings_orchestrator.alerting import ALERT, emit_alert
 from filings_orchestrator.change_detection import (
     DEFAULT_JUDGE_MODEL,
     DEFAULT_REALIZATION_MODEL,
+    EVENT_EXHIBIT_CHARS,
+    EVENT_SOURCE_CHARS,
+    MAX_EVENTS,
     RealizationEvent,
     build_realization_judge,
     judge_realization,
@@ -35,6 +38,7 @@ from filings_orchestrator.change_detection import (
     realization_is_grounded,
     realization_version,
 )
+from filings_orchestrator.classify.exhibits import render_exhibits
 from filings_orchestrator.classify.retry import with_retries
 from filings_orchestrator.config import MissingConfigError, get_config_int, load_config
 from filings_orchestrator.cost import db_llm_call_sink, set_cost_sink
@@ -51,24 +55,29 @@ from filings_orchestrator.persistence.repository import (
 
 # Risks checked per run — one LLM call each; a backlog drains across runs.
 _DEFAULT_MAX_PER_RUN = 100
-# Subsequent 8-K events offered to the judge per risk (newest realizations still fit).
-_MAX_EVENTS = 20
-# Per-event disclosure text fed to the judge to quote from. The material 8-K disclosure sits
-# in the anchored Item body; this bounds one event's contribution so a firehose of candidates
-# cannot blow the context (the judge only needs the sentence stating the consequence).
-_MAX_EVENT_SOURCE_CHARS = 4000
+# How much the judge is shown lives with the judge (change_detection/realization.py), where it
+# feeds the version: a change to any of these re-judges rather than mixing into old verdicts.
+_MAX_EVENTS = MAX_EVENTS
+_MAX_EVENT_SOURCE_CHARS = EVENT_SOURCE_CHARS
+_MAX_EVENT_EXHIBIT_CHARS = EVENT_EXHIBIT_CHARS
 
 
 def _event_source_text(engine: Engine, accession_number: str, item: str) -> str:
     """The disclosure text the judge quotes from for one candidate 8-K: the anchored Item body
-    (bounded), falling back to all Item bodies then the document text when the anchor is absent.
+    (bounded), falling back to all Item bodies then the document text when the anchor is absent,
+    followed by the filing's EX-99 exhibits within their own budget. The exhibits are rendered by
+    the classifier's `render_exhibits`, so the judge reads them in the same order and labelling the
+    classifier does, and a quote taken from a press release is checked against it like any other.
     Empty when the body was not stored, in which case the judge falls back to the summary."""
     doc = load_filing_document(engine, accession_number)
     if doc is None:
         return ""
     anchored = [s.text for s in doc.items if item and s.number == item and s.text.strip()]
     parts = anchored or [s.text for s in doc.items if s.text.strip()] or [doc.text]
-    return "\n\n".join(p.strip() for p in parts if p.strip())[:_MAX_EVENT_SOURCE_CHARS]
+    body = "\n\n".join(p.strip() for p in parts if p.strip())[:_MAX_EVENT_SOURCE_CHARS]
+    if not doc.exhibits:
+        return body
+    return body + "\n\n" + render_exhibits(doc, budget=_MAX_EVENT_EXHIBIT_CHARS).block
 
 
 def realization_pass(

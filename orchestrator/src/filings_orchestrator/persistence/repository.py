@@ -20,6 +20,7 @@ from typing import NamedTuple
 from sqlalchemy import Connection, Engine, bindparam, text
 
 from filings_orchestrator.change_detection import (
+    RISK_TEXT_CHARS,
     DiffResult,
     MaterialityVerdict,
     RiskFactorBlock,
@@ -2447,7 +2448,7 @@ def select_risks_needing_realization(
         f"""
         SELECT v.accession_number, v.section, v.model_id, v.change_seq,
                pf.cik, COALESCE(pf.company_name, pf.cik), pf.filed_at, v.explanation,
-               substr(COALESCE(cur.block_text, pri.block_text), 1, 900)
+               substr(COALESCE(cur.block_text, pri.block_text), 1, :risk_text_chars)
           FROM change_specificity cs
           JOIN block_change_verdicts v
             ON v.accession_number=cs.accession_number AND v.section=cs.section
@@ -2485,6 +2486,7 @@ def select_risks_needing_realization(
                 "judge_version": judge_version,
                 "realization_version": realization_version,
                 "limit": limit,
+                "risk_text_chars": RISK_TEXT_CHARS,
             },
         ).fetchall()
     return [

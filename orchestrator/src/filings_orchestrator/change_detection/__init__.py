@@ -37,6 +37,10 @@ from filings_orchestrator.change_detection.materiality import (
 )
 from filings_orchestrator.change_detection.realization import (
     DEFAULT_REALIZATION_MODEL,
+    EVENT_EXHIBIT_CHARS,
+    EVENT_SOURCE_CHARS,
+    MAX_EVENTS,
+    RISK_TEXT_CHARS,
     RealizationEvent,
     RealizationVerdict,
     build_realization_judge,
@@ -90,6 +94,10 @@ __all__ = [
     "DEFAULT_REALIZATION_MODEL",
     "DEFAULT_SPECIFICITY_MODEL",
     "DEFAULT_SYNTHESIS_MODEL",
+    "EVENT_EXHIBIT_CHARS",
+    "EVENT_SOURCE_CHARS",
+    "MAX_EVENTS",
+    "RISK_TEXT_CHARS",
     "BlockChange",
     "CatalogTheme",
     "ChangeSpecificity",

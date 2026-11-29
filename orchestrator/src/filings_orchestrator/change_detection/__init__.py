@@ -86,6 +86,14 @@ from filings_orchestrator.change_detection.taxonomy import (
     RiskChangeCategory,
     RiskChangeDirection,
 )
+from filings_orchestrator.change_detection.verification import (
+    DEFAULT_VERIFIER_MODEL,
+    VERIFIER_RISK_TEXT_CHARS,
+    VerifierCheck,
+    build_realization_verifier,
+    verifier_tag,
+    verify_realization,
+)
 
 __all__ = [
     "DEFAULT_CATALOG_MODEL",
@@ -94,10 +102,12 @@ __all__ = [
     "DEFAULT_REALIZATION_MODEL",
     "DEFAULT_SPECIFICITY_MODEL",
     "DEFAULT_SYNTHESIS_MODEL",
+    "DEFAULT_VERIFIER_MODEL",
     "EVENT_EXHIBIT_CHARS",
     "EVENT_SOURCE_CHARS",
     "MAX_EVENTS",
     "RISK_TEXT_CHARS",
+    "VERIFIER_RISK_TEXT_CHARS",
     "BlockChange",
     "CatalogTheme",
     "ChangeSpecificity",
@@ -117,10 +127,12 @@ __all__ = [
     "SpecificityBatch",
     "SpecificityInput",
     "StandingRiskSummary",
+    "VerifierCheck",
     "VoyageEmbedder",
     "build_catalog_extractor",
     "build_judge",
     "build_realization_judge",
+    "build_realization_verifier",
     "build_specificity_classifier",
     "build_standing_synthesizer",
     "build_synthesizer",
@@ -149,4 +161,6 @@ __all__ = [
     "synthesis_version",
     "synthesize",
     "synthesize_standing",
+    "verifier_tag",
+    "verify_realization",
 ]

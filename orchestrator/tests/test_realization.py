@@ -469,6 +469,7 @@ def test_pass_realizes_a_seeded_risk(engine: Engine) -> None:
         "candidates": 1,
         "quote_rejected": 0,
         "evidence_rejected": 0,
+        "verifier_rejected": 0,
     }
     with engine.begin() as c:
         row = c.execute(
@@ -517,6 +518,7 @@ def test_pass_downgrades_ungrounded_realization(engine: Engine) -> None:
         "candidates": 1,
         "quote_rejected": 1,
         "evidence_rejected": 0,
+        "verifier_rejected": 0,
     }
     # The claim itself is retained for diagnosis (see test_pass_keeps_the_claim_a_gate_refused);
     # what must hold here is that it does not read as realized, so nothing surfaces.
@@ -801,6 +803,7 @@ def test_pass_downgrades_ungrounded_evidence(engine: Engine) -> None:
         "candidates": 1,
         "quote_rejected": 0,
         "evidence_rejected": 1,
+        "verifier_rejected": 0,
     }
     # Same contract as the quote gate: the sentence is kept for diagnosis, but the verdict does
     # not read as realized, so the page shows nothing.

@@ -21,6 +21,7 @@ from sqlalchemy import Connection, Engine, bindparam, text
 
 from filings_orchestrator.change_detection import (
     RISK_TEXT_CHARS,
+    VERIFIER_RISK_TEXT_CHARS,
     DiffResult,
     MaterialityVerdict,
     RiskFactorBlock,
@@ -2375,6 +2376,8 @@ class RiskToTrack(NamedTuple):
     filed_at: str
     explanation: str
     risk_text: str
+    # The longer opening of the same factor, for the verifier (empty when not selected).
+    risk_text_long: str = ""
 
 
 class SubsequentEvent(NamedTuple):
@@ -2448,7 +2451,8 @@ def select_risks_needing_realization(
         f"""
         SELECT v.accession_number, v.section, v.model_id, v.change_seq,
                pf.cik, COALESCE(pf.company_name, pf.cik), pf.filed_at, v.explanation,
-               substr(COALESCE(cur.block_text, pri.block_text), 1, :risk_text_chars)
+               substr(COALESCE(cur.block_text, pri.block_text), 1, :risk_text_chars),
+               substr(COALESCE(cur.block_text, pri.block_text), 1, :risk_text_long_chars)
           FROM change_specificity cs
           JOIN block_change_verdicts v
             ON v.accession_number=cs.accession_number AND v.section=cs.section
@@ -2487,6 +2491,7 @@ def select_risks_needing_realization(
                 "realization_version": realization_version,
                 "limit": limit,
                 "risk_text_chars": RISK_TEXT_CHARS,
+                "risk_text_long_chars": VERIFIER_RISK_TEXT_CHARS,
             },
         ).fetchall()
     return [
@@ -2500,6 +2505,7 @@ def select_risks_needing_realization(
             str(r[6]),
             str(r[7] or ""),
             str(r[8] or ""),
+            str(r[9] or ""),
         )
         for r in rows
     ]
@@ -2556,8 +2562,9 @@ def insert_risk_realization(
     """Store a risk's realization verdict. Idempotent on the anchor + versions key — a
     re-check under the same versions overwrites (advancing checked_through).
 
-    `rejected_by` names the gate that downgraded a realized verdict ("quote" or "evidence") and
-    `rejected_detail` carries what it objected to. On a rejection the judge's own `quote` and
+    `rejected_by` names the check that downgraded a realized verdict ("quote", "evidence" or
+    "verifier") and `rejected_detail` carries what it objected to (for the verifier, its
+    reasoning). On a rejection the judge's own `quote` and
     `evidence` are stored alongside them, so the refused claim can be read back and the gate
     judged on its work. Nothing rejected reaches the site — the service surfaces a
     materialization only where is_realized is set."""

@@ -194,11 +194,18 @@ def prompt_fingerprint() -> str:
     return hashlib.sha256(material.encode("utf-8")).hexdigest()[:8]
 
 
-def realization_version(model_name: str = DEFAULT_REALIZATION_MODEL) -> str:
+def realization_version(
+    model_name: str = DEFAULT_REALIZATION_MODEL, verifier: str | None = None
+) -> str:
     """A reproducibility tag = model + a hash of the prompt and its layout (mirrors
     judge_version). Changing the model, the prompt, or the turn order yields a new version, so
-    verdicts re-derive rather than being silently reinterpreted."""
-    return f"{model_name}+realization-{prompt_fingerprint()}"
+    verdicts re-derive rather than being silently reinterpreted.
+
+    `verifier` is the verifier's own tag (its model and fingerprint) when a verifier vets the
+    judge's claims. It decides which claims are shown as surely as the judge does, so it is part
+    of the version: changing it re-derives every verdict too."""
+    base = f"{model_name}+realization-{prompt_fingerprint()}"
+    return f"{base}+{verifier}" if verifier else base
 
 
 def build_realization_judge(model_name: str = DEFAULT_REALIZATION_MODEL) -> Any:

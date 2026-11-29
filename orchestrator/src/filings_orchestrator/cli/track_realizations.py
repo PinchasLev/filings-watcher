@@ -27,6 +27,9 @@ from filings_orchestrator.alerting import ALERT, emit_alert
 from filings_orchestrator.change_detection import (
     DEFAULT_JUDGE_MODEL,
     DEFAULT_REALIZATION_MODEL,
+    EVENT_EXHIBIT_CHARS,
+    EVENT_SOURCE_CHARS,
+    MAX_EVENTS,
     RealizationEvent,
     build_realization_judge,
     judge_realization,
@@ -52,21 +55,11 @@ from filings_orchestrator.persistence.repository import (
 
 # Risks checked per run — one LLM call each; a backlog drains across runs.
 _DEFAULT_MAX_PER_RUN = 100
-# Subsequent 8-K events offered to the judge per risk (newest realizations still fit).
-_MAX_EVENTS = 20
-# Per-event disclosure text fed to the judge to quote from. The material 8-K disclosure sits
-# in the anchored Item body; this bounds one event's contribution so a firehose of candidates
-# cannot blow the context (the judge only needs the sentence stating the consequence).
-_MAX_EVENT_SOURCE_CHARS = 4000
-# Per-event budget for the EX-99 exhibits that follow the Item body. An earnings 8-K's Item 2.02
-# body says only that a press release is attached; the release is where the company explains the
-# quarter, and the judge may count a decline as a risk coming true only when the filing itself
-# makes that connection. The classifier reads 16,000 characters of exhibits for one filing, but the
-# judge reads up to _MAX_EVENTS events per risk, so it gets the opening of each event's exhibits:
-# a release explains the quarter up front and tabulates after (FMC's attribution of a decline to
-# its off-patent products sits at character ~3,400 of 41,700). Measured offline before shipping:
-# about 1.8x the input per call.
-_MAX_EVENT_EXHIBIT_CHARS = 6000
+# How much the judge is shown lives with the judge (change_detection/realization.py), where it
+# feeds the version: a change to any of these re-judges rather than mixing into old verdicts.
+_MAX_EVENTS = MAX_EVENTS
+_MAX_EVENT_SOURCE_CHARS = EVENT_SOURCE_CHARS
+_MAX_EVENT_EXHIBIT_CHARS = EVENT_EXHIBIT_CHARS
 
 
 def _event_source_text(engine: Engine, accession_number: str, item: str) -> str:

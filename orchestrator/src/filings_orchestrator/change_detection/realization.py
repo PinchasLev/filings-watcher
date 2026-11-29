@@ -162,12 +162,35 @@ _SYSTEM_PROMPT = (
 )
 
 
+# How much the judge is shown, beyond the prompt's words. Each is as much a part of the judgment as
+# the wording: cutting the factor text short or showing fewer events changes what the judge can
+# see, and so what it decides. They feed the version for that reason; before they did, a change to
+# any of them would have been read as the same judge and mixed into its verdicts.
+#
+# The first 900 characters of the risk factor's block.
+RISK_TEXT_CHARS = 900
+# Subsequent 8-K events offered per risk.
+MAX_EVENTS = 20
+# Per-event disclosure text, from the anchored Item body.
+EVENT_SOURCE_CHARS = 4000
+# Per-event EX-99 exhibits after the Item body. An earnings 8-K's Item 2.02 body says only that a
+# press release is attached; the release is where the company explains the quarter, and the judge
+# may count a decline as a risk coming true only when the filing itself makes that connection. The
+# classifier reads 16,000 characters of exhibits for one filing, but the judge reads up to
+# MAX_EVENTS events per risk, so it gets the opening of each event's exhibits: a release explains
+# the quarter up front and tabulates after (FMC's attribution of a decline to its off-patent
+# products sits at character ~3,400 of 41,700). Measured offline before shipping: about 1.8x the
+# input per call.
+EVENT_EXHIBIT_CHARS = 6000
+
+
 def prompt_fingerprint() -> str:
-    """Hash of everything that determines what the judge reads: the system prompt and the user
-    turn's layout. Reordering the turn changes the judgment as surely as rewording the prompt,
-    so both feed the version — otherwise a layout change would be silently reinterpreted under
-    the old tag."""
-    material = "\x00".join((_SYSTEM_PROMPT, _EVENTS_HEADER, _RISK_HEADER))
+    """Hash of everything that determines what the judge reads: the system prompt, the user turn's
+    layout, and how much of each input it is shown. Reordering the turn or shortening an input
+    changes the judgment as surely as rewording the prompt, so all of them feed the version —
+    otherwise the change would be silently reinterpreted under the old tag."""
+    shown = f"{RISK_TEXT_CHARS}|{MAX_EVENTS}|{EVENT_SOURCE_CHARS}|{EVENT_EXHIBIT_CHARS}"
+    material = "\x00".join((_SYSTEM_PROMPT, _EVENTS_HEADER, _RISK_HEADER, shown))
     return hashlib.sha256(material.encode("utf-8")).hexdigest()[:8]
 
 

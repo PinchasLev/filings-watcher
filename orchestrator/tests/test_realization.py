@@ -1138,3 +1138,19 @@ def test_prompt_requires_the_filing_to_connect_a_decline() -> None:
     from what the factor names. The blanket rejection of earnings releases is gone."""
     assert "a figure alone never does" in _SYSTEM_PROMPT
     assert "a generic quarterly earnings release" not in _SYSTEM_PROMPT
+
+
+def test_version_tracks_how_much_the_judge_is_shown() -> None:
+    """Cutting an input shorter changes what the judge can see, and so what it decides: each of
+    these settings has to move the version, or a change would be mixed into the old verdicts."""
+    import filings_orchestrator.change_detection.realization as r
+
+    before = prompt_fingerprint()
+    for name in ("RISK_TEXT_CHARS", "MAX_EVENTS", "EVENT_SOURCE_CHARS", "EVENT_EXHIBIT_CHARS"):
+        original = getattr(r, name)
+        try:
+            setattr(r, name, original + 1)
+            assert prompt_fingerprint() != before, name
+        finally:
+            setattr(r, name, original)
+    assert prompt_fingerprint() == before

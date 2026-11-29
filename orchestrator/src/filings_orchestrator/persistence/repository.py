@@ -1430,6 +1430,153 @@ def insert_periodic_filing(
             )
 
 
+# --- Re-segmentation after a sectioning change --------------------------------
+#
+# Everything downstream of a filing's blocks refers to them by position (block_index,
+# change_seq), so replacing the blocks must also drop what was derived from the old
+# ones, or it would point at the wrong text. The reconcilers then rebuild the gap.
+
+
+class StoredPeriodicFiling(NamedTuple):
+    """A stored periodic filing with blocks, as needed to re-fetch and re-segment it."""
+
+    accession_number: str
+    cik: str
+    company_name: str
+    form: str
+    filed_at: str
+
+
+def list_segmented_periodic_filings(
+    engine: Engine, *, form_prefix: str = "10-K", ciks: list[str] | None = None
+) -> list[StoredPeriodicFiling]:
+    """Every stored filing of the form with at least one block, oldest first per company."""
+    sql = """
+        SELECT accession_number, cik, COALESCE(company_name, cik), form, filed_at
+          FROM periodic_filings
+         WHERE form LIKE :form AND block_count > 0
+    """
+    params: dict[str, object] = {"form": f"{form_prefix}%"}
+    if ciks:
+        names = [f":cik{i}" for i in range(len(ciks))]
+        sql += f" AND cik IN ({', '.join(names)})"
+        params.update({f"cik{i}": c for i, c in enumerate(ciks)})
+    sql += " ORDER BY cik, filed_at"
+    with engine.begin() as conn:
+        rows = conn.execute(text(sql), params).fetchall()
+    return [
+        StoredPeriodicFiling(str(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4])) for r in rows
+    ]
+
+
+def load_block_hashes(
+    engine: Engine, *, accession_number: str, section: str = _PERIODIC_SECTION_RISK_FACTORS
+) -> list[str]:
+    """A filing's stored block hashes in block order."""
+    with engine.begin() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT block_hash FROM filing_blocks WHERE accession_number = :a "
+                "AND section = :s ORDER BY block_index"
+            ),
+            {"a": accession_number, "s": section},
+        ).fetchall()
+    return [str(r[0]) for r in rows]
+
+
+# Tables derived from a filing's diff, child first. Each is keyed by the diffed filing's
+# accession_number + section.
+_DIFF_DERIVED_TABLES = (
+    "risk_realizations",
+    "change_specificity",
+    "block_change_verdicts",
+    "filing_change_synthesis",
+    "block_changes",
+    "filing_diffs",
+)
+
+
+def resegment_periodic_filing(
+    engine: Engine,
+    *,
+    accession_number: str,
+    blocks: list[RiskFactorBlock] | None,
+    section: str = _PERIODIC_SECTION_RISK_FACTORS,
+) -> dict[str, int]:
+    """Replace a filing's blocks and drop everything derived from the old ones, in one
+    transaction. With `blocks=None` nothing is written: it only counts what would go.
+
+    Dropped: the filing's block embeddings, and for the filing's own diff AND for each
+    later filing that was diffed against it (its prior), the diff, its block changes,
+    verdicts, synthesis, specificity and realizations. The embed, diff, judge,
+    synthesize, specificity and realization reconcilers then rebuild those gaps.
+    Returns the row count per table (deleted, or that would be deleted)."""
+    counts: dict[str, int] = {}
+    with engine.begin() as conn:
+        dependents = [accession_number] + [
+            str(r[0])
+            for r in conn.execute(
+                text(
+                    "SELECT DISTINCT accession_number FROM filing_diffs "
+                    "WHERE prior_accession_number = :a AND section = :s"
+                ),
+                {"a": accession_number, "s": section},
+            ).fetchall()
+        ]
+        names = [f":d{i}" for i in range(len(dependents))]
+        params: dict[str, object] = {f"d{i}": d for i, d in enumerate(dependents)}
+        params["s"] = section
+        where = f"accession_number IN ({', '.join(names)}) AND section = :s"
+        verb = "SELECT count(*)" if blocks is None else "DELETE"
+        for table in _DIFF_DERIVED_TABLES:
+            result = conn.execute(text(f"{verb} FROM {table} WHERE {where}"), params)
+            counts[table] = int(result.scalar() or 0) if blocks is None else result.rowcount
+        emb_where = "accession_number = :a AND section = :s"
+        emb_params = {"a": accession_number, "s": section}
+        if blocks is None:
+            counts["filing_block_embeddings"] = int(
+                conn.execute(
+                    text(f"SELECT count(*) FROM filing_block_embeddings WHERE {emb_where}"),
+                    emb_params,
+                ).scalar()
+                or 0
+            )
+            counts["dependent_filings"] = len(dependents) - 1
+            return counts
+        counts["filing_block_embeddings"] = conn.execute(
+            text(f"DELETE FROM filing_block_embeddings WHERE {emb_where}"), emb_params
+        ).rowcount
+        conn.execute(text(f"DELETE FROM filing_blocks WHERE {emb_where}"), emb_params)
+        for block in blocks:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO filing_blocks (
+                        accession_number, section, block_index,
+                        heading, block_text, block_hash
+                    ) VALUES (
+                        :accession_number, :section, :block_index,
+                        :heading, :block_text, :block_hash
+                    )
+                    """
+                ),
+                {
+                    "accession_number": accession_number,
+                    "section": section,
+                    "block_index": block.index,
+                    "heading": block.heading,
+                    "block_text": block.text,
+                    "block_hash": block.block_hash,
+                },
+            )
+        conn.execute(
+            text("UPDATE periodic_filings SET block_count = :n WHERE accession_number = :a"),
+            {"n": len(blocks), "a": accession_number},
+        )
+        counts["dependent_filings"] = len(dependents) - 1
+    return counts
+
+
 # --- Block embeddings (ADR 0042, PR 3) ---------------------------------------
 #
 # One vector per (block, model), stored as a JSON array of floats. select_...

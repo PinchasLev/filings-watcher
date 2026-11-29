@@ -194,7 +194,7 @@ func handleOps(s storer) http.HandlerFunc {
 }
 
 // cursorFreshnessView turns the raw ingest-cursor high-water value
-// ("YYYYMMDD", as the daily index files it) into a display date
+// (ISO "YYYY-MM-DD"; older rows were compact "YYYYMMDD") into a display date
 // ("YYYY-MM-DD") and a coarse count of calendar days from that date to now.
 // A nil or unparseable input yields (nil, 0) so the template renders its
 // "no data" branch. This is the at-a-glance view; the precise business-day

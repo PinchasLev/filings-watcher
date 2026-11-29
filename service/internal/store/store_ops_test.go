@@ -288,7 +288,7 @@ func TestDailyIndexCursorFreshness_ReturnsCursorDate(t *testing.T) {
 
 	const q = `
 		INSERT INTO ingest_cursor (id, last_accession_number, last_filed_at, updated_at)
-		VALUES (1, '0001-26-001', '20260702', '2026-07-02T23:00:00+00:00')
+		VALUES (1, '0001-26-001', '2026-07-02', '2026-07-02T23:00:00+00:00')
 	`
 	if _, err := raw.Exec(q); err != nil {
 		t.Fatalf("seed ingest_cursor: %v", err)
@@ -300,8 +300,8 @@ func TestDailyIndexCursorFreshness_ReturnsCursorDate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DailyIndexCursorFreshness: %v", err)
 	}
-	if got == nil || *got != "20260702" {
-		t.Errorf("cursor freshness = %v, want %q", got, "20260702")
+	if got == nil || *got != "2026-07-02" {
+		t.Errorf("cursor freshness = %v, want %q", got, "2026-07-02")
 	}
 }
 

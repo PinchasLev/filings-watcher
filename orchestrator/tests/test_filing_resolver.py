@@ -156,5 +156,5 @@ def test_to_date_accepts_compact_iso_and_iso_datetime() -> None:
 
 
 def test_to_date_rejects_unrecognised_format() -> None:
-    with pytest.raises(ValueError, match="unrecognised filed_at format"):
+    with pytest.raises(ValueError, match="unrecognised date format"):
         _to_date("May 15, 2026")

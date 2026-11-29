@@ -27,16 +27,20 @@ from filings_orchestrator.alerting import ALERT, emit_alert
 from filings_orchestrator.change_detection import (
     DEFAULT_JUDGE_MODEL,
     DEFAULT_REALIZATION_MODEL,
+    DEFAULT_VERIFIER_MODEL,
     EVENT_EXHIBIT_CHARS,
     EVENT_SOURCE_CHARS,
     MAX_EVENTS,
     RealizationEvent,
     build_realization_judge,
+    build_realization_verifier,
     judge_realization,
     judge_version,
     realization_evidence_is_grounded,
     realization_is_grounded,
     realization_version,
+    verifier_tag,
+    verify_realization,
 )
 from filings_orchestrator.classify.exhibits import render_exhibits
 from filings_orchestrator.classify.retry import with_retries
@@ -89,11 +93,16 @@ def realization_pass(
     realization_ver: str,
     limit: int,
     recheck_not_realized: bool = False,
+    verifier: object | None = None,
+    verifier_model_name: str = DEFAULT_VERIFIER_MODEL,
 ) -> dict[str, int]:
     """Judge up to `limit` risks needing a realization (re)check. A risk whose call keeps
-    failing is left for the next run (no row stored)."""
+    failing is left for the next run (no row stored).
+
+    With a `verifier`, every claim that clears the quote and evidence gates is checked once more,
+    on its own, before it may read as realized (see `change_detection.verification`)."""
     realized = not_realized = failed = 0
-    quote_rejected = evidence_rejected = 0
+    quote_rejected = evidence_rejected = verifier_rejected = 0
     risks = select_risks_needing_realization(
         engine,
         judge_version=judge_ver,
@@ -195,6 +204,51 @@ def realization_pass(
                 rejected_by = "evidence"
                 rejected_detail = ", ".join(unsupported)
                 realizing = None
+        # Third check, on the judgment rather than the citation: the gates above prove the quote
+        # and the sentence are real, not that the event is this risk landing. The verifier sees
+        # the one claim on its own and confirms it only if the filing states the harm. A failed
+        # call leaves the risk for the next run, never stored unchecked.
+        if realizing is not None and verifier is not None:
+            assert verdict.event_index is not None  # realizing is set only for a valid index
+            try:
+                check = with_retries(
+                    partial(
+                        verify_realization,
+                        verifier,
+                        risk_text=risk.risk_text_long or risk.risk_text,
+                        company=risk.company,
+                        event=candidates[verdict.event_index - 1],
+                        quote=verdict.quote,
+                        evidence=verdict.evidence,
+                        model_name=verifier_model_name,
+                        accession_number=risk.accession_number,
+                    ),
+                    log_context={
+                        "accession": risk.accession_number,
+                        "change_seq": risk.change_seq,
+                    },
+                )
+            except Exception as exc:
+                failed += 1
+                emit(
+                    "realization_verify_failed",
+                    accession_number=risk.accession_number,
+                    change_seq=risk.change_seq,
+                    error_class=type(exc).__name__,
+                    message=str(exc),
+                )
+                continue
+            if not check.confirmed:
+                emit(
+                    "realization_verifier_rejected",
+                    accession_number=risk.accession_number,
+                    change_seq=risk.change_seq,
+                    realizing_accession=realizing.accession_number,
+                )
+                verifier_rejected += 1
+                rejected_by = "verifier"
+                rejected_detail = check.reasoning
+                realizing = None
         is_realized = realizing is not None
         insert_risk_realization(
             engine,
@@ -228,6 +282,9 @@ def realization_pass(
         # positives shows up in the run summary.
         "quote_rejected": quote_rejected,
         "evidence_rejected": evidence_rejected,
+        # Claims that cleared both gates and the verifier then declined: the precision check's
+        # own counter, so a verifier that starts refusing everything shows up in the summary.
+        "verifier_rejected": verifier_rejected,
     }
 
 
@@ -314,9 +371,11 @@ def main() -> None:
             build_realization_judge(model_name),
             model_name=model_name,
             judge_ver=judge_version(judge_model),
-            realization_ver=realization_version(model_name),
+            realization_ver=realization_version(model_name, verifier=verifier_tag()),
             limit=limit,
             recheck_not_realized=args.recheck_not_realized,
+            verifier=build_realization_verifier(),
+            verifier_model_name=DEFAULT_VERIFIER_MODEL,
         )
 
         duration_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)

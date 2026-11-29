@@ -8,6 +8,8 @@ config is needed. The DB is a tmp SQLite with migrations applied.
 from __future__ import annotations
 
 import json
+import re
+from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -410,7 +412,7 @@ def test_load_subsequent_events_filters(engine: Engine) -> None:
         summary="Immaterial.",
         material=False,
     )
-    evs = load_subsequent_material_events(engine, cik="C", after="2026-02-01")
+    evs = load_subsequent_material_events(engine, cik="C", after="2026-02-01", limit=20)
     assert [e.accession_number for e in evs] == ["after"]
     assert evs[0].summary == "After."
 
@@ -467,6 +469,7 @@ def test_pass_realizes_a_seeded_risk(engine: Engine) -> None:
         "not_realized": 0,
         "failed": 0,
         "candidates": 1,
+        "pages_judged": 1,
         "quote_rejected": 0,
         "evidence_rejected": 0,
         "verifier_rejected": 0,
@@ -516,6 +519,7 @@ def test_pass_downgrades_ungrounded_realization(engine: Engine) -> None:
         "not_realized": 1,
         "failed": 0,
         "candidates": 1,
+        "pages_judged": 1,
         "quote_rejected": 1,
         "evidence_rejected": 0,
         "verifier_rejected": 0,
@@ -801,6 +805,7 @@ def test_pass_downgrades_ungrounded_evidence(engine: Engine) -> None:
         "not_realized": 1,
         "failed": 0,
         "candidates": 1,
+        "pages_judged": 1,
         "quote_rejected": 0,
         "evidence_rejected": 1,
         "verifier_rejected": 0,
@@ -1149,7 +1154,13 @@ def test_version_tracks_how_much_the_judge_is_shown() -> None:
     import filings_orchestrator.change_detection.realization as r
 
     before = prompt_fingerprint()
-    for name in ("RISK_TEXT_CHARS", "MAX_EVENTS", "EVENT_SOURCE_CHARS", "EVENT_EXHIBIT_CHARS"):
+    for name in (
+        "RISK_TEXT_CHARS",
+        "MAX_EVENTS",
+        "MAX_EVENT_PAGES",
+        "EVENT_SOURCE_CHARS",
+        "EVENT_EXHIBIT_CHARS",
+    ):
         original = getattr(r, name)
         try:
             setattr(r, name, original + 1)
@@ -1157,3 +1168,190 @@ def test_version_tracks_how_much_the_judge_is_shown() -> None:
         finally:
             setattr(r, name, original)
     assert prompt_fingerprint() == before
+
+
+# --- paging: every event is read, twenty at a time ---
+
+
+def _summary(label: str) -> str:
+    """An event summary long enough to quote: the label plus a real disclosure."""
+    return f"{label}: the company announced a definitive merger agreement"
+
+
+class _ScriptedModel:
+    """Realizes only when the target event's summary is on the page it is shown, citing it by
+    its index on that page; otherwise finds nothing (or, with `claim_first`, makes a claim on the
+    page's first event that the quote gate will refuse). Records how many events each call saw."""
+
+    def __init__(self, target: str | None = None, *, claim_first: str | None = None) -> None:
+        self.target = target
+        self.claim_first = claim_first
+        self.pages: list[list[str]] = []
+
+    def invoke(self, messages: list[Any]) -> _RealResponse:
+        prompt = _user_text(messages[-1].content)
+        shown = re.findall(r"Event \d{3}\b", prompt)
+        self.pages.append(shown)
+        if self.target and self.target in shown:
+            verdict = RealizationVerdict(
+                is_realized=True,
+                event_index=shown.index(self.target) + 1,
+                quote=_summary(self.target),
+                evidence=f"{self.target} realizes it.",
+                confidence=0.9,
+            )
+        elif self.claim_first and len(self.pages) == 1:
+            verdict = RealizationVerdict(
+                is_realized=True,
+                event_index=1,
+                quote=self.claim_first,  # not in the event's text: the quote gate refuses it
+                evidence="An invented quote.",
+                confidence=0.8,
+            )
+        else:
+            verdict = RealizationVerdict(is_realized=False, confidence=0.4)
+        return _RealResponse(verdict.model_dump(mode="json"))
+
+
+def _seed_events(engine: Engine, n: int, *, start: date = date(2026, 3, 1)) -> list[str]:
+    """`n` material 8-Ks a day apart, summaries "Event 001".. so a page shows which it got."""
+    dates = []
+    for i in range(1, n + 1):
+        d = (start + timedelta(days=i)).isoformat()
+        _seed_8k(
+            engine, acc=f"e{i:03d}", cik="C", filing_date=d, summary=_summary(f"Event {i:03d}")
+        )
+        dates.append(d)
+    return dates
+
+
+def _row(engine: Engine) -> tuple[Any, ...]:
+    with engine.begin() as c:
+        return tuple(
+            c.execute(
+                text(
+                    "SELECT is_realized, realizing_accession, rejected_by, checked_through "
+                    "FROM risk_realizations"
+                )
+            ).one()
+        )
+
+
+def test_pass_reads_later_pages_until_a_claim_passes(engine: Engine) -> None:
+    _seed_risk(engine, acc="tenk", cik="C", filed_at="2026-02-01")
+    dates = _seed_events(engine, 45)
+    model = _ScriptedModel(target="Event 033")
+    counts = realization_pass(
+        engine, model, model_name="m", judge_ver=_JV, realization_ver=_RV, limit=10
+    )
+    assert counts["realized"] == 1 and counts["pages_judged"] == 2
+    # Oldest first, twenty a page, and it stops at the page that realized the risk.
+    assert model.pages[0][0] == "Event 001" and len(model.pages[0]) == 20
+    assert model.pages[1][0] == "Event 021" and len(model.pages[1]) == 20
+    assert _row(engine) == (1, "e033", None, dates[39])
+
+
+def test_pass_reads_every_event_and_is_not_reselected(engine: Engine) -> None:
+    # Before paging, a company with more than twenty events left the watermark at the twentieth,
+    # so the newer ones kept reselecting the risk to be shown the same twenty again.
+    _seed_risk(engine, acc="tenk", cik="C", filed_at="2026-02-01")
+    dates = _seed_events(engine, 45)
+    model = _ScriptedModel()
+    counts = realization_pass(
+        engine, model, model_name="m", judge_ver=_JV, realization_ver=_RV, limit=10
+    )
+    assert counts["not_realized"] == 1 and counts["pages_judged"] == 3
+    assert [len(p) for p in model.pages] == [20, 20, 5]
+    assert _row(engine) == (0, None, None, dates[-1])
+    again = realization_pass(
+        engine, _ScriptedModel(), model_name="m", judge_ver=_JV, realization_ver=_RV, limit=10
+    )
+    assert again["candidates"] == 0
+
+
+def test_pass_records_the_refused_claim_when_no_page_realizes(engine: Engine) -> None:
+    _seed_risk(engine, acc="tenk", cik="C", filed_at="2026-02-01")
+    dates = _seed_events(engine, 25)
+    counts = realization_pass(
+        engine,
+        _ScriptedModel(claim_first="an invented spin-off"),
+        model_name="m",
+        judge_ver=_JV,
+        realization_ver=_RV,
+        limit=10,
+    )
+    # The refusal on page one does not stop page two from being read.
+    assert counts["pages_judged"] == 2 and counts["quote_rejected"] == 1
+    assert _row(engine) == (0, "e001", "quote", dates[-1])
+
+
+def test_recheck_reads_only_new_events_and_keeps_the_recorded_claim(engine: Engine) -> None:
+    _seed_risk(engine, acc="tenk", cik="C", filed_at="2026-02-01")
+    _seed_events(engine, 25)
+    realization_pass(
+        engine,
+        _ScriptedModel(claim_first="an invented spin-off"),
+        model_name="m",
+        judge_ver=_JV,
+        realization_ver=_RV,
+        limit=10,
+    )
+    _seed_8k(engine, acc="e900", cik="C", filing_date="2026-06-01", summary=_summary("Event 900"))
+    model = _ScriptedModel()
+    counts = realization_pass(
+        engine, model, model_name="m", judge_ver=_JV, realization_ver=_RV, limit=10
+    )
+    assert counts["candidates"] == 1 and model.pages == [["Event 900"]]
+    # Nothing new realizes it: the watermark moves, the earlier refused claim stays on record.
+    assert _row(engine) == (0, "e001", "quote", "2026-06-01")
+
+
+def test_recheck_realizes_on_a_new_event(engine: Engine) -> None:
+    _seed_risk(engine, acc="tenk", cik="C", filed_at="2026-02-01")
+    _seed_events(engine, 3)
+    realization_pass(
+        engine, _ScriptedModel(), model_name="m", judge_ver=_JV, realization_ver=_RV, limit=10
+    )
+    _seed_8k(engine, acc="e900", cik="C", filing_date="2026-06-01", summary=_summary("Event 900"))
+    counts = realization_pass(
+        engine,
+        _ScriptedModel(target="Event 900"),
+        model_name="m",
+        judge_ver=_JV,
+        realization_ver=_RV,
+        limit=10,
+    )
+    assert counts["realized"] == 1
+    assert _row(engine) == (1, "e900", None, "2026-06-01")
+
+
+def test_manual_recheck_reads_from_the_tenk_again(engine: Engine) -> None:
+    _seed_risk(engine, acc="tenk", cik="C", filed_at="2026-02-01")
+    _seed_events(engine, 25)
+    realization_pass(
+        engine, _ScriptedModel(), model_name="m", judge_ver=_JV, realization_ver=_RV, limit=10
+    )
+    model = _ScriptedModel()
+    realization_pass(
+        engine,
+        model,
+        model_name="m",
+        judge_ver=_JV,
+        realization_ver=_RV,
+        limit=10,
+        recheck_not_realized=True,
+    )
+    assert [len(p) for p in model.pages] == [20, 5]
+
+
+def test_pass_stops_at_the_page_ceiling(engine: Engine) -> None:
+    _seed_risk(engine, acc="tenk", cik="C", filed_at="2026-02-01")
+    dates = _seed_events(engine, 25)
+    model = _ScriptedModel()
+    with patch("filings_orchestrator.cli.track_realizations._MAX_EVENT_PAGES", 1):
+        counts = realization_pass(
+            engine, model, model_name="m", judge_ver=_JV, realization_ver=_RV, limit=10
+        )
+    assert counts["pages_judged"] == 1
+    # Only what was read is checked through, so the rest is read on a later run.
+    assert _row(engine) == (0, None, None, dates[19])

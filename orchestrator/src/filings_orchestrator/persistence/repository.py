@@ -2526,6 +2526,9 @@ class RiskToTrack(NamedTuple):
     risk_text: str
     # The longer opening of the same factor, for the verifier (empty when not selected).
     risk_text_long: str = ""
+    # The newest event a not-realized verdict under these versions was already judged against;
+    # None when the risk has no such verdict yet. Lets a recheck read only what is new.
+    checked_through: str | None = None
 
 
 class SubsequentEvent(NamedTuple):
@@ -2600,7 +2603,9 @@ def select_risks_needing_realization(
         SELECT v.accession_number, v.section, v.model_id, v.change_seq,
                pf.cik, COALESCE(pf.company_name, pf.cik), pf.filed_at, v.explanation,
                substr(COALESCE(cur.block_text, pri.block_text), 1, :risk_text_chars),
-               substr(COALESCE(cur.block_text, pri.block_text), 1, :risk_text_long_chars)
+               substr(COALESCE(cur.block_text, pri.block_text), 1, :risk_text_long_chars),
+               (SELECT rr.checked_through FROM risk_realizations rr
+                 WHERE {rr_match} AND rr.is_realized=0)
           FROM change_specificity cs
           JOIN block_change_verdicts v
             ON v.accession_number=cs.accession_number AND v.section=cs.section
@@ -2654,16 +2659,18 @@ def select_risks_needing_realization(
             str(r[7] or ""),
             str(r[8] or ""),
             str(r[9] or ""),
+            str(r[10]) if r[10] else None,
         )
         for r in rows
     ]
 
 
 def load_subsequent_material_events(
-    engine: Engine, *, cik: str, after: str, limit: int = 20
+    engine: Engine, *, cik: str, after: str, limit: int
 ) -> list[SubsequentEvent]:
-    """The company's material 8-K/6-K events filed after `after` (the 10-K date), latest
-    run per filing, oldest first — the realization candidates for the judge."""
+    """The company's material 8-K/6-K events filed after `after`, latest run per filing,
+    oldest first, at most `limit` — the realization candidates, which the caller judges in
+    pages."""
     sql = text(
         """
         WITH lr AS (
@@ -2765,6 +2772,44 @@ def insert_risk_realization(
                 "rejected_detail": rejected_detail,
                 "quote": quote,
                 "confidence": confidence,
+                "checked_through": checked_through,
+                "judged_at": judged_at,
+            },
+        )
+
+
+def advance_realization_watermark(
+    engine: Engine,
+    *,
+    risk: RiskToTrack,
+    judge_version: str,
+    realization_version: str,
+    checked_through: str,
+    judged_at: str,
+) -> None:
+    """Record that a not-realized verdict has now also been judged against newer events that
+    did not realize it either: move its watermark, and keep the claim it already records (a
+    claim a gate refused earlier is the only trace of what was turned down)."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                UPDATE risk_realizations
+                   SET checked_through = :checked_through, judged_at = :judged_at
+                 WHERE accession_number = :accession_number AND section = :section
+                   AND model_id = :model_id AND change_seq = :change_seq
+                   AND judge_version = :judge_version
+                   AND realization_version = :realization_version
+                   AND is_realized = 0
+                """
+            ),
+            {
+                "accession_number": risk.accession_number,
+                "section": risk.section,
+                "model_id": risk.model_id,
+                "change_seq": risk.change_seq,
+                "judge_version": judge_version,
+                "realization_version": realization_version,
                 "checked_through": checked_through,
                 "judged_at": judged_at,
             },

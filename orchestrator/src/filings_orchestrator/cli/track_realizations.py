@@ -19,6 +19,7 @@ import sys
 from collections import Counter
 from datetime import UTC, datetime
 from functools import partial
+from typing import Any, NamedTuple
 
 from opentelemetry import trace
 from sqlalchemy import Engine
@@ -30,6 +31,7 @@ from filings_orchestrator.change_detection import (
     DEFAULT_VERIFIER_MODEL,
     EVENT_EXHIBIT_CHARS,
     EVENT_SOURCE_CHARS,
+    MAX_EVENT_PAGES,
     MAX_EVENTS,
     RealizationEvent,
     build_realization_judge,
@@ -50,6 +52,9 @@ from filings_orchestrator.log_events import emit
 from filings_orchestrator.otel_setup import setup_otel
 from filings_orchestrator.persistence import open_engine
 from filings_orchestrator.persistence.repository import (
+    RiskToTrack,
+    SubsequentEvent,
+    advance_realization_watermark,
     daily_cost_usd,
     insert_risk_realization,
     load_filing_document,
@@ -57,11 +62,12 @@ from filings_orchestrator.persistence.repository import (
     select_risks_needing_realization,
 )
 
-# Risks checked per run — one LLM call each; a backlog drains across runs.
+# Risks checked per run — one LLM call per page of events; a backlog drains across runs.
 _DEFAULT_MAX_PER_RUN = 100
 # How much the judge is shown lives with the judge (change_detection/realization.py), where it
 # feeds the version: a change to any of these re-judges rather than mixing into old verdicts.
 _MAX_EVENTS = MAX_EVENTS
+_MAX_EVENT_PAGES = MAX_EVENT_PAGES
 _MAX_EVENT_SOURCE_CHARS = EVENT_SOURCE_CHARS
 _MAX_EVENT_EXHIBIT_CHARS = EVENT_EXHIBIT_CHARS
 
@@ -84,6 +90,140 @@ def _event_source_text(engine: Engine, accession_number: str, item: str) -> str:
     return body + "\n\n" + render_exhibits(doc, budget=_MAX_EVENT_EXHIBIT_CHARS).block
 
 
+class _CheckFailed(Exception):
+    """A judge or verifier call kept failing; the risk is left for the next run."""
+
+
+class _PageOutcome(NamedTuple):
+    """What one page of events produced: the judge's verdict, the event it claimed (if any),
+    and that event again only if every check passed. `rejected_by`/`rejected_detail` say which
+    check refused a claim."""
+
+    verdict: Any
+    claimed: SubsequentEvent | None
+    realizing: SubsequentEvent | None
+    rejected_by: str | None
+    rejected_detail: str
+
+
+def _judge_page(
+    model: object,
+    verifier: object | None,
+    *,
+    risk: RiskToTrack,
+    events: list[SubsequentEvent],
+    candidates: list[RealizationEvent],
+    model_name: str,
+    verifier_model_name: str,
+    cache_shared_prefix: bool,
+) -> _PageOutcome:
+    """Judge one page of a risk's events and vet any claim: the quote gate, the evidence gate,
+    then the verifier. Raises _CheckFailed when a call keeps failing."""
+    try:
+        verdict = with_retries(
+            partial(
+                judge_realization,
+                model,
+                risk_text=risk.risk_text,
+                risk=risk.explanation,
+                events=candidates,
+                model_name=model_name,
+                accession_number=risk.accession_number,
+                cache_shared_prefix=cache_shared_prefix,
+            ),
+            log_context={"accession": risk.accession_number, "change_seq": risk.change_seq},
+        )
+    except Exception as exc:
+        emit(
+            "realization_failed",
+            accession_number=risk.accession_number,
+            change_seq=risk.change_seq,
+            error_class=type(exc).__name__,
+            message=str(exc),
+        )
+        raise _CheckFailed from exc
+
+    # Realized only when the model's event_index maps to a real candidate (strict).
+    idx = verdict.event_index
+    realizing = (
+        events[idx - 1] if (verdict.is_realized and idx and 1 <= idx <= len(events)) else None
+    )
+    # The claim exactly as the judge made it, kept whether or not a gate goes on to refuse it. A
+    # refused claim is stored with is_realized=0 and never reaches the page, but it is the only
+    # record of what the gate turned down — without it a rejection is indistinguishable in the
+    # data from the judge simply finding nothing.
+    claimed = realizing
+    # Bounded-operator gate: a realized verdict must cite a quote that appears verbatim in the
+    # realizing 8-K's disclosure. An ungrounded "quote" (fabricated or paraphrased) is downgraded
+    # to not-realized, so an unverifiable materialization is never surfaced.
+    if realizing is not None and not realization_is_grounded(verdict, candidates):
+        emit(
+            "realization_quote_ungrounded",
+            accession_number=risk.accession_number,
+            change_seq=risk.change_seq,
+            realizing_accession=realizing.accession_number,
+        )
+        # No detail to record: the gate's whole objection is that the stored quote is not a span
+        # of the realizing filing, and the quote and that filing are both kept.
+        return _PageOutcome(verdict, claimed, None, "quote", "")
+    # Second gate, on the sentence the page actually renders. A verified quote proves the
+    # citation is real; it does not stop the surrounding sentence from asserting a title, figure,
+    # or attribution the filing never made. Evidence that cannot be traced back to the quote, the
+    # risk factor, or the disclosure is not shown.
+    if realizing is not None:
+        grounded, unsupported = realization_evidence_is_grounded(
+            verdict, candidates, risk_text=risk.risk_text
+        )
+        if not grounded:
+            emit(
+                "realization_evidence_ungrounded",
+                accession_number=risk.accession_number,
+                change_seq=risk.change_seq,
+                realizing_accession=realizing.accession_number,
+                unsupported=", ".join(unsupported),
+            )
+            return _PageOutcome(verdict, claimed, None, "evidence", ", ".join(unsupported))
+    # Third check, on the judgment rather than the citation: the gates above prove the quote and
+    # the sentence are real, not that the event is this risk landing. The verifier sees the one
+    # claim on its own and confirms it only if the filing states the harm. A failed call leaves
+    # the risk for the next run, never stored unchecked.
+    if realizing is not None and verifier is not None:
+        assert verdict.event_index is not None  # realizing is set only for a valid index
+        try:
+            check = with_retries(
+                partial(
+                    verify_realization,
+                    verifier,
+                    risk_text=risk.risk_text_long or risk.risk_text,
+                    company=risk.company,
+                    event=candidates[verdict.event_index - 1],
+                    quote=verdict.quote,
+                    evidence=verdict.evidence,
+                    model_name=verifier_model_name,
+                    accession_number=risk.accession_number,
+                ),
+                log_context={"accession": risk.accession_number, "change_seq": risk.change_seq},
+            )
+        except Exception as exc:
+            emit(
+                "realization_verify_failed",
+                accession_number=risk.accession_number,
+                change_seq=risk.change_seq,
+                error_class=type(exc).__name__,
+                message=str(exc),
+            )
+            raise _CheckFailed from exc
+        if not check.confirmed:
+            emit(
+                "realization_verifier_rejected",
+                accession_number=risk.accession_number,
+                change_seq=risk.change_seq,
+                realizing_accession=realizing.accession_number,
+            )
+            return _PageOutcome(verdict, claimed, None, "verifier", check.reasoning)
+    return _PageOutcome(verdict, claimed, realizing, None, "")
+
+
 def realization_pass(
     engine: Engine,
     model: object,
@@ -99,10 +239,18 @@ def realization_pass(
     """Judge up to `limit` risks needing a realization (re)check. A risk whose call keeps
     failing is left for the next run (no row stored).
 
+    Every material event after the 10-K is read, in pages of MAX_EVENTS, oldest first: the
+    judge stops at the first page with a claim that passes every check. A claim refused on one
+    page does not stop the next; when no page realizes the risk, the first refused claim is the
+    one recorded. A recheck reads only the events after the watermark the stored verdict was
+    already judged against (all of them under `recheck_not_realized`), and when nothing new
+    realizes the risk it only moves the watermark, keeping the claim already recorded.
+
     With a `verifier`, every claim that clears the quote and evidence gates is checked once more,
     on its own, before it may read as realized (see `change_detection.verification`)."""
     realized = not_realized = failed = 0
-    quote_rejected = evidence_rejected = verifier_rejected = 0
+    rejected = Counter[str]()
+    pages_judged = 0
     risks = select_risks_needing_realization(
         engine,
         judge_version=judge_ver,
@@ -115,159 +263,101 @@ def realization_pass(
     # contributes a single risk has no second reader, and paying the write premium for an entry
     # nothing reads costs more than sending the block plainly.
     risks_per_filing = Counter(r.accession_number for r in risks)
+    ceiling = _MAX_EVENTS * _MAX_EVENT_PAGES
     for risk in risks:
+        incremental = risk.checked_through is not None and not recheck_not_realized
+        after = risk.checked_through if incremental and risk.checked_through else risk.filed_at
         events = load_subsequent_material_events(
-            engine, cik=risk.cik, after=risk.filed_at, limit=_MAX_EVENTS
+            engine, cik=risk.cik, after=after, limit=ceiling + 1
         )
         if not events:
             continue  # raced away — the gap required subsequent events
-
-        candidates = [
-            RealizationEvent(
-                e.filing_date,
-                e.event_type,
-                e.item,
-                e.summary,
-                _event_source_text(engine, e.accession_number, e.item),
+        if len(events) > ceiling:
+            events = events[:ceiling]
+            emit(
+                "realization_events_truncated",
+                accession_number=risk.accession_number,
+                change_seq=risk.change_seq,
+                pages=_MAX_EVENT_PAGES,
+                checked_through=events[-1].filing_date,
             )
-            for e in events
-        ]
+
+        examined: list[SubsequentEvent] = []
+        decided: _PageOutcome | None = None  # the page whose claim passed every check
+        first_refused: _PageOutcome | None = None
+        last: _PageOutcome | None = None
         try:
-            verdict = with_retries(
-                partial(
-                    judge_realization,
+            for start in range(0, len(events), _MAX_EVENTS):
+                page = events[start : start + _MAX_EVENTS]
+                candidates = [
+                    RealizationEvent(
+                        e.filing_date,
+                        e.event_type,
+                        e.item,
+                        e.summary,
+                        _event_source_text(engine, e.accession_number, e.item),
+                    )
+                    for e in page
+                ]
+                last = _judge_page(
                     model,
-                    risk_text=risk.risk_text,
-                    risk=risk.explanation,
-                    events=candidates,
+                    verifier,
+                    risk=risk,
+                    events=page,
+                    candidates=candidates,
                     model_name=model_name,
-                    accession_number=risk.accession_number,
+                    verifier_model_name=verifier_model_name,
                     cache_shared_prefix=risks_per_filing[risk.accession_number] > 1,
-                ),
-                log_context={"accession": risk.accession_number, "change_seq": risk.change_seq},
-            )
-        except Exception as exc:
+                )
+                pages_judged += 1
+                examined.extend(page)
+                if last.rejected_by:
+                    rejected[last.rejected_by] += 1
+                    first_refused = first_refused or last
+                if last.realizing is not None:
+                    decided = last
+                    break
+        except _CheckFailed:
             failed += 1
-            emit(
-                "realization_failed",
-                accession_number=risk.accession_number,
-                change_seq=risk.change_seq,
-                error_class=type(exc).__name__,
-                message=str(exc),
-            )
             continue
+        assert last is not None  # events is non-empty, so at least one page was judged
 
-        # Realized only when the model's event_index maps to a real candidate (strict).
-        idx = verdict.event_index
-        realizing = (
-            events[idx - 1] if (verdict.is_realized and idx and 1 <= idx <= len(events)) else None
-        )
-        # The claim exactly as the judge made it, kept whether or not a gate goes on to refuse
-        # it. A refused claim is stored with is_realized=0 and never reaches the page, but it is
-        # the only record of what the gate turned down — without it a rejection is
-        # indistinguishable in the data from the judge simply finding nothing.
-        claimed = realizing
-        rejected_by: str | None = None
-        rejected_detail = ""
-        # Bounded-operator gate: a realized verdict must cite a quote that appears verbatim in the
-        # realizing 8-K's disclosure. An ungrounded "quote" (fabricated or paraphrased) is
-        # downgraded to not-realized, so an unverifiable materialization is never surfaced.
-        if realizing is not None and not realization_is_grounded(verdict, candidates):
-            emit(
-                "realization_quote_ungrounded",
-                accession_number=risk.accession_number,
-                change_seq=risk.change_seq,
-                realizing_accession=realizing.accession_number,
+        checked_through = max(e.filing_date for e in examined)
+        judged_at = datetime.now(UTC).isoformat()
+        record = decided or first_refused
+        if record is None and incremental:
+            # Nothing new realizes it and nothing was claimed: keep the stored claim, if any,
+            # and move the watermark so these events are not read again.
+            advance_realization_watermark(
+                engine,
+                risk=risk,
+                judge_version=judge_ver,
+                realization_version=realization_ver,
+                checked_through=checked_through,
+                judged_at=judged_at,
             )
-            quote_rejected += 1
-            # No detail to record: the gate's whole objection is that the stored quote is not a
-            # span of the realizing filing, and the quote and that filing are both kept below.
-            rejected_by = "quote"
-            realizing = None
-        # Second gate, on the sentence the page actually renders. A verified quote proves the
-        # citation is real; it does not stop the surrounding sentence from asserting a title,
-        # figure, or attribution the filing never made. Evidence that cannot be traced back to
-        # the quote, the risk factor, or the disclosure is not shown.
-        if realizing is not None:
-            grounded, unsupported = realization_evidence_is_grounded(
-                verdict, candidates, risk_text=risk.risk_text
-            )
-            if not grounded:
-                emit(
-                    "realization_evidence_ungrounded",
-                    accession_number=risk.accession_number,
-                    change_seq=risk.change_seq,
-                    realizing_accession=realizing.accession_number,
-                    unsupported=", ".join(unsupported),
-                )
-                evidence_rejected += 1
-                rejected_by = "evidence"
-                rejected_detail = ", ".join(unsupported)
-                realizing = None
-        # Third check, on the judgment rather than the citation: the gates above prove the quote
-        # and the sentence are real, not that the event is this risk landing. The verifier sees
-        # the one claim on its own and confirms it only if the filing states the harm. A failed
-        # call leaves the risk for the next run, never stored unchecked.
-        if realizing is not None and verifier is not None:
-            assert verdict.event_index is not None  # realizing is set only for a valid index
-            try:
-                check = with_retries(
-                    partial(
-                        verify_realization,
-                        verifier,
-                        risk_text=risk.risk_text_long or risk.risk_text,
-                        company=risk.company,
-                        event=candidates[verdict.event_index - 1],
-                        quote=verdict.quote,
-                        evidence=verdict.evidence,
-                        model_name=verifier_model_name,
-                        accession_number=risk.accession_number,
-                    ),
-                    log_context={
-                        "accession": risk.accession_number,
-                        "change_seq": risk.change_seq,
-                    },
-                )
-            except Exception as exc:
-                failed += 1
-                emit(
-                    "realization_verify_failed",
-                    accession_number=risk.accession_number,
-                    change_seq=risk.change_seq,
-                    error_class=type(exc).__name__,
-                    message=str(exc),
-                )
-                continue
-            if not check.confirmed:
-                emit(
-                    "realization_verifier_rejected",
-                    accession_number=risk.accession_number,
-                    change_seq=risk.change_seq,
-                    realizing_accession=realizing.accession_number,
-                )
-                verifier_rejected += 1
-                rejected_by = "verifier"
-                rejected_detail = check.reasoning
-                realizing = None
-        is_realized = realizing is not None
+            not_realized += 1
+            continue
+        record = record or last
+        claimed = record.claimed
         insert_risk_realization(
             engine,
             risk=risk,
             judge_version=judge_ver,
             realization_version=realization_ver,
-            is_realized=is_realized,
+            is_realized=record.realizing is not None,
             realizing_accession=claimed.accession_number if claimed else None,
             realizing_event_type=claimed.event_type if claimed else None,
             realizing_item=(claimed.item or None) if claimed else None,
-            evidence=verdict.evidence if claimed else "",
-            quote=verdict.quote if claimed else "",
-            confidence=verdict.confidence,
-            checked_through=max(e.filing_date for e in events),
-            judged_at=datetime.now(UTC).isoformat(),
-            rejected_by=rejected_by,
-            rejected_detail=rejected_detail,
+            evidence=record.verdict.evidence if claimed else "",
+            quote=record.verdict.quote if claimed else "",
+            confidence=record.verdict.confidence,
+            checked_through=checked_through,
+            judged_at=judged_at,
+            rejected_by=record.rejected_by,
+            rejected_detail=record.rejected_detail,
         )
-        if is_realized:
+        if record.realizing is not None:
             realized += 1
         else:
             not_realized += 1
@@ -276,15 +366,17 @@ def realization_pass(
         "not_realized": not_realized,
         "failed": failed,
         "candidates": len(risks),
+        # Judge calls this run; above `candidates` when risks were read across several pages.
+        "pages_judged": pages_judged,
         # Verdicts the model returned as realized and a gate downgraded. Folded into
         # not_realized they are indistinguishable from a genuine miss, which is how an
         # over-strict gate stayed hidden; counted here, a gate that starts eating true
         # positives shows up in the run summary.
-        "quote_rejected": quote_rejected,
-        "evidence_rejected": evidence_rejected,
+        "quote_rejected": rejected["quote"],
+        "evidence_rejected": rejected["evidence"],
         # Claims that cleared both gates and the verifier then declined: the precision check's
         # own counter, so a verifier that starts refusing everything shows up in the summary.
-        "verifier_rejected": verifier_rejected,
+        "verifier_rejected": rejected["verifier"],
     }
 
 

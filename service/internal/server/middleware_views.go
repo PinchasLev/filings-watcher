@@ -1,8 +1,10 @@
 // Server-side page-view logging (visit tracking). A middleware records a row per
 // page view so /ops can show engagement — the honest demand signal before any
-// monetization. Deliberately privacy-light: no IP, no cookie, no cross-day
-// identifier; just the path, the referrer's host, a client-kind read of the
-// User-Agent, and a day-rotating visitor hash.
+// monetization. Deliberately privacy-light for people: no IP, no cookie, no cross-day
+// identifier; just the path, the referrer's host, a client-kind read of the User-Agent,
+// a day-rotating visitor hash, and any utm_source tag. Machines get more attribution:
+// the named bot (agents.go) and, for non-human requests only, the hosting provider and
+// network (datacenter_ips.go), so AI fetches and bulk harvesters can be told apart.
 //
 // Best-effort: the row is written off the request path in a goroutine and its error
 // is ignored, so analytics can never slow or fail a page render.
@@ -20,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/PinchasLev/filings-watcher/service/internal/store"
 )
 
 // Client kinds recorded per view.
@@ -44,7 +48,7 @@ func newSalt() string {
 
 // pageViewLogger is the narrow slice of the store the middleware needs.
 type pageViewLogger interface {
-	LogPageView(ctx context.Context, path, referrerHost, clientKind, visitorHash, viewedAt string) error
+	LogPageView(ctx context.Context, v store.PageView) error
 }
 
 // logPageViews wraps a handler, recording a view for each GET to a tracked page.
@@ -57,19 +61,28 @@ func logPageViews(s pageViewLogger, wg *sync.WaitGroup, next http.Handler) http.
 		if r.Method != http.MethodGet || !isTrackedPage(r.URL.Path) {
 			return
 		}
-		path := r.URL.Path
-		host := referrerHost(r.Referer())
 		ip := clientIP(r)
-		kind := classifyClient(r.UserAgent(), ip)
-		hash := visitorDayHash(ip, r.UserAgent())
-		viewedAt := time.Now().UTC().Format(time.RFC3339)
+		v := store.PageView{
+			Path:         r.URL.Path,
+			ReferrerHost: referrerHost(r.Referer()),
+			ClientKind:   classifyClient(r.UserAgent(), ip),
+			VisitorHash:  visitorDayHash(ip, r.UserAgent()),
+			ViewedAt:     time.Now().UTC().Format(time.RFC3339),
+			Agent:        identifyAgent(r.UserAgent()),
+			UTMSource:    utmSource(r.URL.Query().Get("utm_source")),
+		}
+		// The network is machine attribution: recorded for crawlers and automation so one
+		// harvester spread over many addresses shows up as one source, never for a person.
+		if v.ClientKind != clientHuman {
+			v.Network = networkLabel(ip)
+		}
 		// Add before launching (on the request path) so Wait can never miss it.
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			_ = s.LogPageView(ctx, path, host, kind, hash, viewedAt)
+			_ = s.LogPageView(ctx, v)
 		}()
 	})
 }
@@ -83,6 +96,22 @@ func isTrackedPage(p string) bool {
 		return true
 	}
 	return strings.HasPrefix(p, "/companies/") || strings.HasPrefix(p, "/filings/")
+}
+
+// utmSource keeps a utm_source value as a short, plain label (ChatGPT tags the links it
+// cites utm_source=chatgpt.com), so citation click-throughs count even when the Referer
+// is stripped. Anything outside a conservative character set is dropped, not stored.
+func utmSource(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if len(s) > 64 {
+		s = s[:64]
+	}
+	for _, c := range s {
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '.' && c != '-' && c != '_' {
+			return ""
+		}
+	}
+	return s
 }
 
 // referrerHost extracts just the host from a Referer header — enough to see where
@@ -150,6 +179,11 @@ func classifyClient(ua, ip string) string {
 	u := strings.ToLower(strings.TrimSpace(ua))
 	if u == "" {
 		return clientAutomated
+	}
+	// A named bot first: some AI assistants' live fetchers send a browser-like UA without
+	// the word "bot" ("compatible; Perplexity-User/1.0"), and would otherwise read as human.
+	if identifyAgent(u) != "" {
+		return clientCrawler
 	}
 	for _, m := range crawlerMarkers {
 		if strings.Contains(u, m) {

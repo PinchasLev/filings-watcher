@@ -20,6 +20,32 @@ type CompanyViewCount struct {
 	Count       int
 }
 
+// PageView is one recorded view. Agent, UTMSource and Network are attribution: the named
+// bot, a utm_source tag, and (non-human requests only) the hosting provider and network.
+type PageView struct {
+	Path         string
+	ReferrerHost string
+	ClientKind   string
+	VisitorHash  string
+	ViewedAt     string
+	Agent        string
+	UTMSource    string
+	Network      string
+}
+
+// LabelCount is one label (a network, a referral source) and its view total.
+type LabelCount struct {
+	Label string
+	Count int
+}
+
+// AgentCount is one named bot's views over 30 and 7 days.
+type AgentCount struct {
+	Agent    string // "<purpose>:<name>"
+	Views30d int
+	Views7d  int
+}
+
 // PageViewStats is the engagement summary shown on /ops. Human page views over a few
 // trailing windows; unique visitors (distinct day-rotating hashes, so per-day, not
 // cross-day) today and over 30 days; the automated and crawler volumes filtered out
@@ -36,18 +62,35 @@ type PageViewStats struct {
 	Crawler30d    int
 	TopPaths      []PathCount
 	TopCompanies  []CompanyViewCount
+
+	// EngagedVisitors30d counts visitor-days with two or more human page views: someone who
+	// went past the page they landed on. A far more honest reading than raw views.
+	EngagedVisitors30d int
+	// SingleHitFilingVisits30d counts human-labelled visitor-days that viewed one /filings/
+	// page and nothing else: the signature of a scraper rotating addresses behind a browser
+	// User-Agent, which the per-request classifier cannot see.
+	SingleHitFilingVisits30d int
+	// AIAgents lists the named AI bots (live fetchers, search indexers, training crawlers).
+	AIAgents []AgentCount
+	// AILivePages are the pages AI assistants fetched live, on a person's behalf.
+	AILivePages []PathCount
+	// AIReferrals counts arrivals from an AI assistant's citation, by Referer host or
+	// utm_source.
+	AIReferrals []LabelCount
+	// TopNetworks are the busiest non-human sources: provider and network.
+	TopNetworks []LabelCount
 }
 
 // LogPageView records one page view. Best-effort: the caller runs it off the request
 // path and ignores the error, so analytics never affects a page render.
-func (s *store) LogPageView(
-	ctx context.Context, path, referrerHost, clientKind, visitorHash, viewedAt string,
-) error {
+func (s *store) LogPageView(ctx context.Context, v PageView) error {
 	_, err := s.db.ExecContext(
 		ctx,
-		`INSERT INTO page_views (path, referrer_host, client_kind, visitor_day_hash, viewed_at)
-		 VALUES (?, ?, ?, ?, ?)`,
-		path, referrerHost, clientKind, visitorHash, viewedAt,
+		`INSERT INTO page_views (path, referrer_host, client_kind, visitor_day_hash, viewed_at,
+		                         agent, utm_source, network)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		v.Path, v.ReferrerHost, v.ClientKind, v.VisitorHash, v.ViewedAt,
+		v.Agent, v.UTMSource, v.Network,
 	)
 	if err != nil {
 		return fmt.Errorf("log page view: %w", err)
@@ -104,7 +147,128 @@ func (s *store) PageViewSummary(ctx context.Context) (PageViewStats, error) {
 	if st.TopCompanies, err = s.topCompanies(ctx, cut30); err != nil {
 		return st, err
 	}
+	if err = s.attribution(ctx, &st, cut30, cutoff(7*24*time.Hour)); err != nil {
+		return st, err
+	}
 	return st, nil
+}
+
+// aiReferrerHosts are AI assistants whose citations send visitors here.
+const aiReferrerHosts = `('chatgpt.com', 'chat.openai.com', 'www.perplexity.ai', 'perplexity.ai',
+	'claude.ai', 'gemini.google.com', 'copilot.microsoft.com')`
+
+// attribution fills the who-is-reading panels: engaged and single-hit humans, AI agents,
+// what live AI fetches read, AI citation arrivals, and the busiest non-human networks.
+func (s *store) attribution(ctx context.Context, st *PageViewStats, cut30, cut7 string) error {
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM (
+		   SELECT visitor_day_hash FROM page_views
+		    WHERE client_kind='human' AND visitor_day_hash <> '' AND viewed_at >= ?
+		    GROUP BY visitor_day_hash HAVING COUNT(*) >= 2)`, cut30,
+	).Scan(&st.EngagedVisitors30d)
+	if err != nil {
+		return fmt.Errorf("engaged visitors: %w", err)
+	}
+	err = s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM (
+		   SELECT visitor_day_hash FROM page_views
+		    WHERE client_kind='human' AND visitor_day_hash <> '' AND viewed_at >= ?
+		    GROUP BY visitor_day_hash
+		   HAVING COUNT(*) = 1 AND MAX(path) LIKE '/filings/%')`, cut30,
+	).Scan(&st.SingleHitFilingVisits30d)
+	if err != nil {
+		return fmt.Errorf("single-hit filing visits: %w", err)
+	}
+
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT agent, COUNT(*), SUM(CASE WHEN viewed_at >= ? THEN 1 ELSE 0 END)
+		   FROM page_views WHERE agent LIKE 'ai-%' AND viewed_at >= ?
+		  GROUP BY agent ORDER BY 2 DESC, agent`, cut7, cut30)
+	if err != nil {
+		return fmt.Errorf("ai agents: %w", err)
+	}
+	for rows.Next() {
+		var a AgentCount
+		if err := rows.Scan(&a.Agent, &a.Views30d, &a.Views7d); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("scan ai agent: %w", err)
+		}
+		st.AIAgents = append(st.AIAgents, a)
+	}
+	if err := closeRows(rows); err != nil {
+		return fmt.Errorf("ai agents: %w", err)
+	}
+
+	if st.AILivePages, err = s.pathCounts(ctx,
+		`SELECT path, COUNT(*) AS c FROM page_views
+		  WHERE agent LIKE 'ai-live:%' AND viewed_at >= ?
+		  GROUP BY path ORDER BY c DESC, path LIMIT 10`, cut30); err != nil {
+		return fmt.Errorf("ai live pages: %w", err)
+	}
+	if st.AIReferrals, err = s.labelCounts(ctx,
+		`SELECT CASE WHEN utm_source <> '' THEN 'utm_source=' || utm_source ELSE referrer_host END,
+		        COUNT(*) AS c
+		   FROM page_views
+		  WHERE client_kind='human' AND viewed_at >= ?
+		    AND (referrer_host IN `+aiReferrerHosts+` OR utm_source LIKE '%chatgpt%'
+		         OR utm_source LIKE '%perplexity%' OR utm_source LIKE '%claude%'
+		         OR utm_source LIKE '%copilot%' OR utm_source LIKE '%gemini%')
+		  GROUP BY 1 ORDER BY c DESC LIMIT 10`, cut30); err != nil {
+		return fmt.Errorf("ai referrals: %w", err)
+	}
+	if st.TopNetworks, err = s.labelCounts(ctx,
+		`SELECT network || ' (' || client_kind || ')', COUNT(*) AS c FROM page_views
+		  WHERE network <> '' AND viewed_at >= ?
+		  GROUP BY network, client_kind ORDER BY c DESC LIMIT 10`, cut30); err != nil {
+		return fmt.Errorf("top networks: %w", err)
+	}
+	return nil
+}
+
+func (s *store) pathCounts(ctx context.Context, q, since string) ([]PathCount, error) {
+	rows, err := s.db.QueryContext(ctx, q, since)
+	if err != nil {
+		return nil, err
+	}
+	var out []PathCount
+	for rows.Next() {
+		var pc PathCount
+		if err := rows.Scan(&pc.Path, &pc.Count); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		out = append(out, pc)
+	}
+	return out, closeRows(rows)
+}
+
+func (s *store) labelCounts(ctx context.Context, q, since string) ([]LabelCount, error) {
+	rows, err := s.db.QueryContext(ctx, q, since)
+	if err != nil {
+		return nil, err
+	}
+	var out []LabelCount
+	for rows.Next() {
+		var lc LabelCount
+		if err := rows.Scan(&lc.Label, &lc.Count); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		out = append(out, lc)
+	}
+	return out, closeRows(rows)
+}
+
+// closeRows reports an iteration error, then closes.
+func closeRows(rows interface {
+	Err() error
+	Close() error
+}) error {
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	return rows.Close()
 }
 
 func (s *store) topPaths(ctx context.Context, since string) ([]PathCount, error) {

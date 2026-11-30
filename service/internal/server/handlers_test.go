@@ -64,6 +64,7 @@ type fakeStore struct {
 	pageViewStats        store.PageViewStats
 	pageViewErr          error
 	loggedViews          atomic.Int32
+	lastView             atomic.Value // store.PageView
 	queryCols            []string
 	queryRows            [][]string
 	queryTruncated       bool
@@ -196,7 +197,8 @@ func (f *fakeStore) RiskRadarCoverage(_ context.Context) (int, int, error) {
 	return f.radarTracked, f.radarWithSpecific, f.radarCoverageErr
 }
 
-func (f *fakeStore) LogPageView(_ context.Context, _, _, _, _, _ string) error {
+func (f *fakeStore) LogPageView(_ context.Context, v store.PageView) error {
+	f.lastView.Store(v)
 	f.loggedViews.Add(1)
 	return nil
 }

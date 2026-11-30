@@ -57,7 +57,7 @@ type storer interface {
 	AtomSnapshotFreshness(ctx context.Context) (*string, error)
 	DailyIndexCursorFreshness(ctx context.Context) (*string, error)
 	// Visit tracking: the middleware logs page views; /ops reads the summary.
-	LogPageView(ctx context.Context, path, referrerHost, clientKind, visitorHash, viewedAt string) error
+	LogPageView(ctx context.Context, v store.PageView) error
 	PageViewSummary(ctx context.Context) (store.PageViewStats, error)
 	RunReadOnlyQuery(ctx context.Context, query string) (cols []string, rows [][]string, truncated bool, err error)
 }

@@ -112,9 +112,10 @@ _FONT_WEIGHT_RE = re.compile(r"font-weight\s*:\s*(\w+)")
 # "risk factors" at the start of a bold heading, with an OPTIONAL Item-1A prefix and a
 # dash-tolerant separator, rather than on "Item 1A" text.
 # Separators seen between "Item 1A" and "Risk Factors": period, colon, whitespace, and
-# em/en-dash/hyphen (Costco writes "Item 1A[dash]Risk Factors"). Escaped to keep the source
+# em/en-dash/hyphen (Costco writes "Item 1A[dash]Risk Factors"), and the zero-width spaces
+# some filers put between an item number and its title (Ulta). Escaped to keep the source
 # ASCII (ruff RUF001).
-_SEP = r"[\s.:\u2014\u2013-]"
+_SEP = r"[\s.:\u2014\u2013\u200b-]"
 _RF_HEADING_RE = re.compile(rf"(?:item\s*1a\b{_SEP}*)?risk\s+factors\b")
 # The more SPECIFIC anchor for the non-bold fallback: requires the "Item 1A" prefix, so
 # it does not match the many inline "…these risk factors…" mentions in prose.
@@ -123,10 +124,20 @@ _ITEM1A_RF_RE = re.compile(rf"item\s*1a\b{_SEP}*risk\s+factors\b")
 # (Cybersecurity), or 2 (Properties). Matched as text (for filers whose next heading
 # isn't bold, e.g. Nike) OR as a bold heading by name (for filers who drop the item
 # number from real headings, e.g. McDonald's "Properties").
-_END_ITEM_RE = re.compile(rf"item[\s ]*(?:1b|1c|2){_SEP}")
+# As text, the item number must come with its standard title. A bare "Item 2." also
+# matches the cross-references risk factors are full of ("See Part I, Item 2. Management's
+# Discussion and Analysis" of a 10-Q; "Item 1C. of this annual report"), and the nearest
+# such match used to cut the section short: Amgen's 2025 10-K kept only its risk-factor
+# summary, so every factor in the next year's 10-K diffed as newly added.
+_END_ITEM_RE = re.compile(
+    rf"item{_SEP}*(?:1b{_SEP}*unresolved|1c{_SEP}*cybersecurity|2{_SEP}*properties)"
+)
 _END_HEADING_RE = re.compile(
     r"(?:item\s*(?:1b|1c|2)\b|unresolved\s+staff|properties\b|legal\s+proceedings|mine\s+safety)"
 )
+# The longest bold text still read as a next-section title ("Item 1B. Unresolved Staff
+# Comments" is 34 characters); a risk factor's sentence heading runs far longer.
+_END_HEADING_MAX_CHARS = 60
 # A located section shorter than this is a false locate — a table-of-contents entry
 # (Item 1A → Item 1B a line apart) or an inline cross-reference — not the real section,
 # which dwarfs it. Also the floor below which a parse is treated as degenerate.
@@ -329,10 +340,15 @@ def _locate_risk_factors(joined_lower: str, segments: list[_Segment]) -> tuple[i
        inline "these risk factors" mentions — and take the widest valid span.
     """
     ends = [m.start() for m in _END_ITEM_RE.finditer(joined_lower)]
+    # A bold heading closes the section only if it is a section title, not a risk factor
+    # that happens to begin with one ("Legal proceedings, disputes and government inquiries
+    # could ..." cut Deere's and Diamondback's sections at that factor).
     ends += [
         seg.start
         for seg in segments
-        if seg.bold and _END_HEADING_RE.match(seg.text.strip().lower())
+        if seg.bold
+        and len(seg.text.strip()) <= _END_HEADING_MAX_CHARS
+        and _END_HEADING_RE.match(seg.text.strip().lower())
     ]
     ends.sort()
 

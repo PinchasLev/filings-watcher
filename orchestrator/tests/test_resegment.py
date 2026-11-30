@@ -67,7 +67,9 @@ def _diff_chain(conn: object, acc: str, prior: str) -> None:
     """A diff of `acc` against `prior` with one change carried all the way to a realization."""
     p = {"a": acc, "s": SECTION, "m": MODEL, "pr": prior}
     for sql in (
-        "INSERT INTO filing_diffs VALUES (:a, :s, :m, :pr, 1, 0, 0, 0, 'x')",
+        "INSERT INTO filing_diffs (accession_number, section, model_id, prior_accession_number,"
+        " added_count, changed_count, carried_count, dropped_count, computed_at)"
+        " VALUES (:a, :s, :m, :pr, 1, 0, 0, 0, 'x')",
         "INSERT INTO block_changes (accession_number, section, model_id, change_seq,"
         " change_type, current_block_index, prior_block_index, prior_accession_number)"
         " VALUES (:a, :s, :m, 0, 'added', 0, NULL, :pr)",

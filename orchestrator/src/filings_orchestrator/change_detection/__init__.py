@@ -19,8 +19,10 @@ from filings_orchestrator.change_detection.catalog import (
     extract_catalog,
 )
 from filings_orchestrator.change_detection.diffing import (
+    MAX_SECTION_SIZE_RATIO,
     BlockChange,
     DiffResult,
+    comparable_sizes,
     diff_blocks,
 )
 from filings_orchestrator.change_detection.embeddings import (
@@ -108,6 +110,7 @@ __all__ = [
     "EVENT_SOURCE_CHARS",
     "MAX_EVENTS",
     "MAX_EVENT_PAGES",
+    "MAX_SECTION_SIZE_RATIO",
     "RISK_TEXT_CHARS",
     "VERIFIER_RISK_TEXT_CHARS",
     "BlockChange",
@@ -144,6 +147,7 @@ __all__ = [
     "catalog_extractor_version",
     "catalog_version",
     "classify_specificity",
+    "comparable_sizes",
     "diff_blocks",
     "evidence_is_grounded",
     "extract_catalog",

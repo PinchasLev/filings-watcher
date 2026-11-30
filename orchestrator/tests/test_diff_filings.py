@@ -12,13 +12,14 @@ from pathlib import Path
 import pytest
 from sqlalchemy import Engine, text
 
-from filings_orchestrator.change_detection import RiskFactorBlock
-from filings_orchestrator.cli.diff_filings import diff_pass, main
+from filings_orchestrator.change_detection import RiskFactorBlock, comparable_sizes
+from filings_orchestrator.cli.diff_filings import diff_pass, main, recheck_comparability
 from filings_orchestrator.persistence import apply_migrations, open_engine
 from filings_orchestrator.persistence.repository import (
     UnembeddedBlock,
     insert_block_embeddings,
     insert_periodic_filing,
+    select_filings_needing_stable_synthesis,
 )
 
 MIGRATIONS_DIR = (Path(__file__).resolve().parent.parent / "db" / "migrations").resolve()
@@ -124,7 +125,12 @@ def test_diffs_current_against_prior_and_stores_shortlist(engine: Engine) -> Non
 def test_first_filing_with_no_prior_is_not_diffed(engine: Engine) -> None:
     _seed_filing(engine, "only", "2025-12-31", [[1.0, 0.0, 0.0]])
     counts = diff_pass(engine, section=_SECTION, model_id=_MODEL, limit=10)
-    assert counts == {"computed": 0, "skipped_prior_pending": 0, "candidates": 0}
+    assert counts == {
+        "computed": 0,
+        "skipped_prior_pending": 0,
+        "not_comparable": 0,
+        "candidates": 0,
+    }
 
 
 def test_prior_not_embedded_is_skipped_and_retried(engine: Engine) -> None:
@@ -165,3 +171,92 @@ def test_main_runs_the_pass(
     main()
 
     assert _diff_row(eng, "current") is not None
+
+
+# --- comparability: a section captured in part is not diffed ----------------------------
+
+
+def _set_section_size(engine: Engine, accession: str, chars: int) -> None:
+    """Make a filing's stored section about `chars` long, spread over its blocks."""
+    with engine.begin() as conn:
+        n = conn.execute(
+            text("SELECT count(*) FROM filing_blocks WHERE accession_number = :a"),
+            {"a": accession},
+        ).scalar()
+        conn.execute(
+            text("UPDATE filing_blocks SET block_text = :t WHERE accession_number = :a"),
+            {"a": accession, "t": "x" * (chars // int(n or 1))},
+        )
+
+
+def _comparability(engine: Engine, accession: str) -> tuple[int, float | None]:
+    with engine.begin() as conn:
+        row = conn.execute(
+            text("SELECT comparable, size_ratio FROM filing_diffs WHERE accession_number = :a"),
+            {"a": accession},
+        ).one()
+    return int(row[0]), row[1]
+
+
+def test_comparable_sizes_bounds() -> None:
+    assert comparable_sizes(50_000, 100_000) == (True, 0.5)  # a real rewrite
+    assert comparable_sizes(30_000, 100_000)[0] is True
+    assert comparable_sizes(2_893, 67_047)[0] is False  # Ulta: a section captured in part
+    assert comparable_sizes(121_981, 19_182)[0] is False  # the other direction
+    assert comparable_sizes(0, 100)[0] is False
+
+
+def test_a_section_captured_in_part_is_recorded_but_not_diffed(engine: Engine) -> None:
+    _seed_filing(engine, "prior", "2024-12-31", [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+    _seed_filing(engine, "current", "2025-12-31", [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+    _set_section_size(engine, "prior", 2_000)
+    _set_section_size(engine, "current", 60_000)
+
+    counts = diff_pass(engine, section=_SECTION, model_id=_MODEL, limit=10)
+
+    assert counts["computed"] == 1 and counts["not_comparable"] == 1
+    comparable, ratio = _comparability(engine, "current")
+    assert comparable == 0 and ratio is not None and ratio < 0.25
+    # No changes to judge, and the row stays so the filing is not reselected.
+    assert _change_types(engine, "current") == []
+    assert diff_pass(engine, section=_SECTION, model_id=_MODEL, limit=10)["candidates"] == 0
+    # No changes is not the same as stable: it must not be summarised as "stable".
+    assert select_filings_needing_stable_synthesis(engine, "j", "s", 10) == []
+
+
+def test_recheck_marks_an_existing_lopsided_diff_and_drops_what_came_from_it(
+    engine: Engine,
+) -> None:
+    _seed_filing(engine, "prior", "2024-12-31", [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+    _seed_filing(engine, "current", "2025-12-31", [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+    diff_pass(engine, section=_SECTION, model_id=_MODEL, limit=10)  # comparable today
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO block_change_verdicts (accession_number, section, model_id,"
+                " change_seq, judge_version, is_material, confidence, judged_at)"
+                " VALUES ('current', :s, :m, 0, 'j', 1, 0.9, 'x')"
+            ),
+            {"s": _SECTION, "m": _MODEL},
+        )
+    # A later finding: the prior year was captured only in part.
+    _set_section_size(engine, "prior", 2_000)
+    _set_section_size(engine, "current", 60_000)
+
+    report = recheck_comparability(engine, section=_SECTION, apply=False)
+    assert report["not_comparable"] == 1
+    assert _comparability(engine, "current")[0] == 1  # a report changes nothing
+
+    applied = recheck_comparability(engine, section=_SECTION, apply=True)
+    assert applied["not_comparable"] == 1
+    assert applied["deleted_block_changes"] == 2
+    assert applied["deleted_block_change_verdicts"] == 1
+    assert _comparability(engine, "current")[0] == 0
+    assert _change_types(engine, "current") == []
+    assert _diff_row(engine, "current") == {
+        "prior": "prior",
+        "added": 0,
+        "changed": 0,
+        "carried": 0,
+        "dropped": 0,
+    }

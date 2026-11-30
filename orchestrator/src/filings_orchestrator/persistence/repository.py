@@ -1798,6 +1798,80 @@ def load_block_vectors(
     return [(int(r[0]), [float(x) for x in json.loads(r[1])]) for r in rows]
 
 
+def section_chars(engine: Engine, accession_number: str, section: str) -> int:
+    """Total characters of a filing's stored blocks for a section."""
+    with engine.begin() as conn:
+        n = conn.execute(
+            text(
+                "SELECT COALESCE(SUM(length(block_text)), 0) FROM filing_blocks"
+                " WHERE accession_number = :a AND section = :s"
+            ),
+            {"a": accession_number, "s": section},
+        ).scalar()
+    return int(n or 0)
+
+
+class StoredDiff(NamedTuple):
+    """An existing comparable diff and both sides' section sizes."""
+
+    accession_number: str
+    prior_accession_number: str
+    model_id: str
+    current_chars: int
+    prior_chars: int
+
+
+def list_comparable_diffs(engine: Engine, *, section: str) -> list[StoredDiff]:
+    """Every diff currently recorded as comparable, with both sections' sizes."""
+    with engine.begin() as conn:
+        rows = conn.execute(
+            text(
+                """
+                WITH t AS (SELECT accession_number a, SUM(length(block_text)) n
+                             FROM filing_blocks WHERE section = :s GROUP BY 1)
+                SELECT d.accession_number, d.prior_accession_number, d.model_id,
+                       COALESCE(cur.n, 0), COALESCE(pri.n, 0)
+                  FROM filing_diffs d
+                  LEFT JOIN t cur ON cur.a = d.accession_number
+                  LEFT JOIN t pri ON pri.a = d.prior_accession_number
+                 WHERE d.section = :s AND d.comparable = 1
+                """
+            ),
+            {"s": section},
+        ).fetchall()
+    return [StoredDiff(str(r[0]), str(r[1]), str(r[2]), int(r[3]), int(r[4])) for r in rows]
+
+
+def mark_diff_not_comparable(
+    engine: Engine, *, accession_number: str, section: str, model_id: str, size_ratio: float
+) -> dict[str, int]:
+    """Turn an existing diff into a not-comparable one: drop its block changes and
+    everything judged from them (verdicts, synthesis, specificity, realizations), zero its
+    counts, and record the size ratio. One transaction. Returns rows deleted per table."""
+    counts: dict[str, int] = {}
+    params = {"a": accession_number, "s": section, "m": model_id}
+    with engine.begin() as conn:
+        for table in _DIFF_DERIVED_TABLES:
+            if table == "filing_diffs":
+                continue
+            counts[table] = conn.execute(
+                text(
+                    f"DELETE FROM {table} WHERE accession_number = :a AND section = :s"
+                    " AND model_id = :m"
+                ),
+                params,
+            ).rowcount
+        conn.execute(
+            text(
+                "UPDATE filing_diffs SET comparable = 0, size_ratio = :r, added_count = 0,"
+                " changed_count = 0, carried_count = 0, dropped_count = 0"
+                " WHERE accession_number = :a AND section = :s AND model_id = :m"
+            ),
+            {**params, "r": size_ratio},
+        )
+    return counts
+
+
 def insert_filing_diff(
     engine: Engine,
     *,
@@ -1807,20 +1881,26 @@ def insert_filing_diff(
     model_id: str,
     result: DiffResult,
     computed_at: str,
+    comparable: bool = True,
+    size_ratio: float | None = None,
 ) -> None:
     """Store a diff: the filing_diffs summary row plus the block_changes shortlist,
     in one transaction. Idempotent — the summary upserts and the shortlist for this
-    (filing, section, model) is replaced, so recomputing does not accumulate rows."""
+    (filing, section, model) is replaced, so recomputing does not accumulate rows.
+    A diff recorded with `comparable=False` carries an empty result: the two years'
+    sections were too different in size to diff."""
     with engine.begin() as conn:
         conn.execute(
             text(
                 """
                 INSERT INTO filing_diffs (
                     accession_number, section, model_id, prior_accession_number,
-                    added_count, changed_count, carried_count, dropped_count, computed_at
+                    added_count, changed_count, carried_count, dropped_count, computed_at,
+                    comparable, size_ratio
                 ) VALUES (
                     :accession_number, :section, :model_id, :prior_accession_number,
-                    :added, :changed, :carried, :dropped, :computed_at
+                    :added, :changed, :carried, :dropped, :computed_at,
+                    :comparable, :size_ratio
                 )
                 ON CONFLICT (accession_number, section, model_id) DO UPDATE SET
                     prior_accession_number = excluded.prior_accession_number,
@@ -1828,7 +1908,9 @@ def insert_filing_diff(
                     changed_count          = excluded.changed_count,
                     carried_count          = excluded.carried_count,
                     dropped_count          = excluded.dropped_count,
-                    computed_at            = excluded.computed_at
+                    computed_at            = excluded.computed_at,
+                    comparable             = excluded.comparable,
+                    size_ratio             = excluded.size_ratio
                 """
             ),
             {
@@ -1841,6 +1923,8 @@ def insert_filing_diff(
                 "carried": result.carried,
                 "dropped": result.dropped,
                 "computed_at": computed_at,
+                "comparable": 1 if comparable else 0,
+                "size_ratio": size_ratio,
             },
         )
         conn.execute(
@@ -2096,12 +2180,15 @@ def select_filings_needing_stable_synthesis(
     excluded, so a filing qualifies only once judging is complete — whether it ended with
     zero changes at all (e.g. a section unchanged year-over-year) or all changes judged
     immaterial. Keyed on filing_diffs, so only successfully-diffed filings qualify (a
-    single-year or unparseable filing has no diff row and is never called stable)."""
+    single-year or unparseable filing has no diff row and is never called stable), and
+    only comparable ones (a diff whose two sections differ too much in size records no
+    changes, which says nothing about stability)."""
     sql = text(
         """
         SELECT fd.accession_number, fd.section, fd.model_id
           FROM filing_diffs fd
-         WHERE NOT EXISTS (
+         WHERE fd.comparable = 1  -- an incomparable diff has no changes, but is not "stable"
+           AND NOT EXISTS (
                  SELECT 1 FROM block_change_verdicts v
                   WHERE v.accession_number = fd.accession_number AND v.section = fd.section
                     AND v.model_id = fd.model_id AND v.judge_version = :judge_version

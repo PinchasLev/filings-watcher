@@ -67,6 +67,38 @@ func TestPageViewMiddlewareLogsTrackedPage(t *testing.T) {
 	}
 }
 
+func TestPageViewMiddlewareAttributesMachinesNotPeople(t *testing.T) {
+	fake := &fakeStore{}
+	h := server.New(fake)
+
+	// A live AI fetch arriving from a cloud range: named, and its network recorded.
+	req := httptest.NewRequest(http.MethodGet, "/radar?utm_source=chatgpt.com", nil)
+	req.Header.Set("User-Agent", "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot")
+	req.Header.Set("X-Forwarded-For", "47.76.12.34")
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	if !eventually(func() bool { return fake.loggedViews.Load() == 1 }) {
+		t.Fatal("AI fetch not logged")
+	}
+	v := fake.lastView.Load().(store.PageView)
+	if v.Agent != "ai-live:ChatGPT-User" || v.ClientKind != "crawler" ||
+		v.Network != "Alibaba Cloud 47.76.12.0/24" || v.UTMSource != "chatgpt.com" {
+		t.Errorf("AI fetch logged as %+v", v)
+	}
+
+	// A person: no network recorded, whatever their address.
+	req = httptest.NewRequest(http.MethodGet, "/radar?utm_source=chatgpt.com", nil)
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/120 Safari/537.36")
+	req.Header.Set("X-Forwarded-For", "203.0.113.7")
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	if !eventually(func() bool { return fake.loggedViews.Load() == 2 }) {
+		t.Fatal("human view not logged")
+	}
+	v = fake.lastView.Load().(store.PageView)
+	if v.ClientKind != "human" || v.Network != "" || v.Agent != "" || v.UTMSource != "chatgpt.com" {
+		t.Errorf("human view logged as %+v", v)
+	}
+}
+
 func eventually(cond func() bool) bool {
 	for i := 0; i < 50; i++ {
 		if cond() {

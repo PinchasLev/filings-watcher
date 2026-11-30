@@ -174,6 +174,7 @@ def test_apply_migrations_creates_tables_and_records_version() -> None:
         "027_risk_realization_rejection",
         "028_alert_episodes",
         "029_iso_dates",
+        "030_page_view_attribution",
     ]
 
     with engine.begin() as conn:

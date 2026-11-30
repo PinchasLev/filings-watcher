@@ -68,6 +68,51 @@
     </article>
   </section>
 
+  <section class="stat-row">
+    <article class="panel">
+      <h2>Engaged visitors (30d)</h2>
+      <p class="stat">{{.Traffic.EngagedVisitors30d}}</p>
+      <p class="sub">visitor-days with two or more pages &mdash; someone who went past the page they landed on.</p>
+    </article>
+    <article class="panel">
+      <h2>Suspected scraping (30d)</h2>
+      <p class="stat">{{.Traffic.SingleHitFilingVisits30d}}</p>
+      <p class="sub">&ldquo;human&rdquo; visitor-days that viewed one filing page and nothing else: a scraper rotating addresses behind a browser User-Agent. Counted in the human totals above.</p>
+    </article>
+  </section>
+
+  <article class="panel">
+    <h2>AI assistants (30d)</h2>
+    <p class="sub"><strong>ai-live</strong>: fetched a page because a person just asked the assistant something &mdash; the closest sign the content is being served in an answer. <strong>ai-search</strong>: builds the assistant&rsquo;s search index. <strong>ai-training</strong>: collects training data.</p>
+    {{if .Traffic.AIAgents}}
+      <ul class="ops-list">
+        {{range .Traffic.AIAgents}}<li><span>{{.Agent}}</span><span class="n">{{.Views30d}} &middot; {{.Views7d}} in 7d</span></li>{{end}}
+      </ul>
+    {{else}}<p class="sub">No named AI agents recorded yet.</p>{{end}}
+    {{if .Traffic.AILivePages}}
+      <h3>Pages fetched live for a person</h3>
+      <ul class="ops-list">
+        {{range .Traffic.AILivePages}}<li><span>{{.Path}}</span><span class="n">{{.Count}}</span></li>{{end}}
+      </ul>
+    {{end}}
+    {{if .Traffic.AIReferrals}}
+      <h3>Arrivals from an AI citation</h3>
+      <ul class="ops-list">
+        {{range .Traffic.AIReferrals}}<li><span>{{.Label}}</span><span class="n">{{.Count}}</span></li>{{end}}
+      </ul>
+    {{end}}
+  </article>
+
+  <article class="panel">
+    <h2>Busiest non-human sources (30d)</h2>
+    <p class="sub">Hosting provider (when known) and /24 network, so one harvester spread over many addresses reads as one source. Recorded for crawlers and automation only, never for a person.</p>
+    {{if .Traffic.TopNetworks}}
+      <ul class="ops-list">
+        {{range .Traffic.TopNetworks}}<li><span>{{.Label}}</span><span class="n">{{.Count}}</span></li>{{end}}
+      </ul>
+    {{else}}<p class="sub">No non-human sources recorded yet.</p>{{end}}
+  </article>
+
   <article class="panel">
     <h2>Most-viewed pages (30d, human)</h2>
     {{if .Traffic.TopPaths}}

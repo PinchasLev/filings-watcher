@@ -34,6 +34,13 @@ _CARRY_THRESHOLD = 0.97
 # (added on the current side, dropped on the prior side).
 _CHANGE_THRESHOLD = 0.70
 
+# Two years' Risk Factors sections are compared only when their sizes are within this
+# factor of each other. Companies rewrite and expand the section (FMC's doubled with its
+# patent expiries), so moderate swings are real; a fourfold gap is a section captured only
+# in part (Ulta Beauty's 2025 10-K read as 2,893 characters against 67,047), and diffing it
+# would report almost every factor as newly added or dropped.
+MAX_SECTION_SIZE_RATIO = 4.0
+
 CHANGE_ADDED = "added"
 CHANGE_CHANGED = "changed"
 CHANGE_DROPPED = "dropped"
@@ -57,6 +64,16 @@ class DiffResult(NamedTuple):
     changed: int
     carried: int
     dropped: int
+
+
+def comparable_sizes(prior_chars: int, current_chars: int) -> tuple[bool, float]:
+    """Whether two years' sections are close enough in size to diff, and the ratio
+    (prior / current). An empty side is never comparable."""
+    if prior_chars <= 0 or current_chars <= 0:
+        return False, 0.0
+    ratio = prior_chars / current_chars
+    within = 1 / MAX_SECTION_SIZE_RATIO <= ratio <= MAX_SECTION_SIZE_RATIO
+    return within, round(ratio, 4)
 
 
 def _normalize(matrix: np.ndarray) -> np.ndarray:

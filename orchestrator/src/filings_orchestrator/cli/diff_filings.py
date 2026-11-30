@@ -23,7 +23,12 @@ from datetime import UTC, datetime
 from opentelemetry import trace
 from sqlalchemy import Engine
 
-from filings_orchestrator.change_detection import DEFAULT_MODEL, diff_blocks
+from filings_orchestrator.change_detection import (
+    DEFAULT_MODEL,
+    DiffResult,
+    comparable_sizes,
+    diff_blocks,
+)
 from filings_orchestrator.config import get_config_int, get_config_str
 from filings_orchestrator.log_events import emit
 from filings_orchestrator.otel_setup import setup_otel
@@ -32,7 +37,10 @@ from filings_orchestrator.persistence.repository import (
     find_prior_periodic_filing,
     insert_filing_diff,
     is_filing_fully_embedded,
+    list_comparable_diffs,
     load_block_vectors,
+    mark_diff_not_comparable,
+    section_chars,
     select_filings_needing_diff,
 )
 
@@ -48,6 +56,7 @@ def diff_pass(engine: Engine, *, section: str, model_id: str, limit: int) -> dic
     run), not failed."""
     computed = 0
     skipped_prior_pending = 0
+    not_comparable = 0
     candidates = select_filings_needing_diff(engine, section, model_id, limit)
     for cand in candidates:
         prior = find_prior_periodic_filing(
@@ -62,9 +71,25 @@ def diff_pass(engine: Engine, *, section: str, model_id: str, limit: int) -> dic
             skipped_prior_pending += 1
             continue
 
-        current_vectors = load_block_vectors(engine, cand.accession_number, section, model_id)
-        prior_vectors = load_block_vectors(engine, prior, section, model_id)
-        result = diff_blocks(current_vectors, prior_vectors)
+        # Only diff two sections of comparable size. A section captured in part would
+        # make nearly every factor on the other side read as added or dropped.
+        comparable, ratio = comparable_sizes(
+            section_chars(engine, prior, section),
+            section_chars(engine, cand.accession_number, section),
+        )
+        if comparable:
+            current_vectors = load_block_vectors(engine, cand.accession_number, section, model_id)
+            prior_vectors = load_block_vectors(engine, prior, section, model_id)
+            result = diff_blocks(current_vectors, prior_vectors)
+        else:
+            result = DiffResult(changes=[], added=0, changed=0, carried=0, dropped=0)
+            not_comparable += 1
+            emit(
+                "filing_not_comparable",
+                accession_number=cand.accession_number,
+                prior_accession_number=prior,
+                size_ratio=ratio,
+            )
         insert_filing_diff(
             engine,
             accession_number=cand.accession_number,
@@ -73,6 +98,8 @@ def diff_pass(engine: Engine, *, section: str, model_id: str, limit: int) -> dic
             model_id=model_id,
             result=result,
             computed_at=datetime.now(UTC).isoformat(),
+            comparable=comparable,
+            size_ratio=ratio,
         )
         emit(
             "filing_diffed",
@@ -87,7 +114,45 @@ def diff_pass(engine: Engine, *, section: str, model_id: str, limit: int) -> dic
     return {
         "computed": computed,
         "skipped_prior_pending": skipped_prior_pending,
+        "not_comparable": not_comparable,
         "candidates": len(candidates),
+    }
+
+
+def recheck_comparability(engine: Engine, *, section: str, apply: bool) -> dict[str, int]:
+    """Apply the size check to diffs already stored. Each one whose two sections now fail
+    it is marked not comparable, and its block changes and everything judged from them
+    are dropped, so no false "new risk" outlives the fix. With `apply=False` it only
+    reports. A one-off after the check is introduced or its bound changes; not timered."""
+    checked = failing = 0
+    deleted: dict[str, int] = {}
+    for d in list_comparable_diffs(engine, section=section):
+        checked += 1
+        comparable, ratio = comparable_sizes(d.prior_chars, d.current_chars)
+        if comparable:
+            continue
+        failing += 1
+        emit(
+            "diff_not_comparable",
+            accession_number=d.accession_number,
+            prior_accession_number=d.prior_accession_number,
+            size_ratio=ratio,
+            applied=apply,
+        )
+        if apply:
+            counts = mark_diff_not_comparable(
+                engine,
+                accession_number=d.accession_number,
+                section=section,
+                model_id=d.model_id,
+                size_ratio=ratio,
+            )
+            for table, n in counts.items():
+                deleted[table] = deleted.get(table, 0) + n
+    return {
+        "checked": checked,
+        "not_comparable": failing,
+        **{f"deleted_{k}": v for k, v in deleted.items()},
     }
 
 
@@ -107,12 +172,29 @@ def main() -> None:
         help="Max filings to diff this run (default: env MAX_DIFF_FILINGS_PER_RUN or "
         f"{_DEFAULT_MAX_PER_RUN}); raise for a one-off backfill.",
     )
+    parser.add_argument(
+        "--recheck-comparability",
+        action="store_true",
+        help="One-off: apply the section-size check to diffs already stored, and report "
+        "the ones that fail it. Nothing is changed without --apply.",
+    )
+    parser.add_argument(
+        "--apply",
+        action="store_true",
+        help="With --recheck-comparability: mark failing diffs not comparable and drop "
+        "what was derived from them.",
+    )
     args = parser.parse_args()
 
     db_path = get_config_str("FILINGS_DB_PATH", default="/var/lib/filings-watcher/filings.db")
     model = args.model or get_config_str("VOYAGE_MODEL", default=DEFAULT_MODEL)
     limit = args.limit or get_config_int("MAX_DIFF_FILINGS_PER_RUN", _DEFAULT_MAX_PER_RUN)
     engine = open_engine(db_path)
+
+    if args.recheck_comparability:
+        counts = recheck_comparability(engine, section=_SECTION, apply=args.apply)
+        emit("tick_completed", source="diff_recheck_comparability", **counts)
+        return
 
     tracer = trace.get_tracer("filings_orchestrator")
     with tracer.start_as_current_span("tick") as span:

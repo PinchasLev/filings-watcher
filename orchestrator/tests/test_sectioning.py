@@ -431,3 +431,50 @@ def test_non_italic_apostrophe_does_not_cut_a_heading_short() -> None:
     scaled = [b for b in blocks if b.heading and b.heading.startswith(prefix)]
     assert len(scaled) == 1
     assert scaled[0].heading is not None and scaled[0].heading.endswith("growing needs.")
+
+
+# --- where the section ends -----------------------------------------------------------
+#
+# The section ends at the next item. A false end cuts it short, and the next year's 10-K
+# then diffs almost every factor as newly added (Amgen's 2025 section kept only its summary).
+
+
+def _section_with(inserted: str) -> str:
+    """The standard synthetic 10-K with `inserted` placed after the first risk factor."""
+    html = _tenk("Item 1A. Risk Factors")
+    first_body_end = html.index("</div>", html.index(_FACTORS[0][1][:40])) + len("</div>")
+    return html[:first_body_end] + inserted + html[first_body_end:]
+
+
+def test_a_cross_reference_to_another_item_does_not_end_the_section() -> None:
+    xref = (
+        "<div>For details see Part I, Item 2. Management's Discussion and Analysis of "
+        "Financial Condition in our quarterly report, and Item 1C. of this annual report. "
+        + _BODY
+        + "</div>"
+    )
+    blocks = segment_risk_factors(_section_with(xref))
+    joined = " ".join(b.text.lower() for b in blocks)
+    assert "going concern" in joined  # the last factor is still in the section
+    assert "unresolved staff comments" not in joined
+
+
+def test_a_risk_factor_titled_like_a_section_does_not_end_it() -> None:
+    factor = (
+        '<div style="font-weight:700">Legal proceedings, disputes and government inquiries '
+        "could adversely affect our business and results of operations.</div>"
+        f"<div>We are subject to claims and lawsuits in the ordinary course. {_BODY}</div>"
+    )
+    blocks = segment_risk_factors(_section_with(factor))
+    headings = [b.heading or "" for b in blocks]
+    assert any(h.startswith("Legal proceedings, disputes") for h in headings)
+    assert "going concern" in " ".join(b.text.lower() for b in blocks)
+
+
+def test_the_next_item_still_ends_the_section_across_a_zero_width_space() -> None:
+    html = _tenk("Item 1A. Risk Factors").replace(
+        "Item 1B. Unresolved Staff Comments", "Item 1B.​ Unresolved Staff Comments"
+    )
+    joined = " ".join(b.text.lower() for b in segment_risk_factors(html))
+    assert "going concern" in joined
+    assert "none." not in joined and "corporate headquarters" not in joined
